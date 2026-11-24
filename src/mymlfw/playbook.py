@@ -164,7 +164,8 @@ _STRATEGY_CATALOG: dict[str, list[dict[str, str]]] = {
             "tier": "default",
             "title": "PSTH / trial features + linear or trees",
             "detail": (
-                "Spike counts, PSTH bins, session covariates — lock CV before any decoder."
+                "Spike counts, PSTH bins, session covariates — lock CV before any decoder. "
+                "mymlfw does not train the spike decoder; contest siclink/exp09 (or equivalent) does."
             ),
         },
         {

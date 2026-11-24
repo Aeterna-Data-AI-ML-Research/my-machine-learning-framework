@@ -2,6 +2,8 @@
 
 How-to. Pull stacking, equal-mean promotion, and daily PNG submit into mymlfw instead of ad-hoc scripts. Recipe card: `closed-set-bank-decode`. Playbook modality: `neural` (not `vision` — spikes / structured→image is not ConvNeXt-first).
 
+**Scope:** mymlfw still does **not** train the spike decoder. Contest-local stacks (e.g. `siclink/` / `exp09`) own decoder training and Exact-OCF MBR runs. This package owns metric-correct blend (`png_parity`), equal-mean multitask splice / promote gates, PNG-zip submit hygiene, artifact SHA, and cloud-local anti-waste so the next win can clear those checks without ad-hoc glue.
+
 ## 1. Host metric for blend
 
 Built-ins `log_loss` / `accuracy` / `balanced_accuracy` are wrong for Exact PNG OCF. Use the registered scorer or a plugin:

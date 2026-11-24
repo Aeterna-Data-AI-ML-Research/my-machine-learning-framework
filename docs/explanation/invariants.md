@@ -10,7 +10,7 @@ A probe changes one variable. `change_count` is `1`. The identity is the variabl
 
 Call `mymlfw.cv.run_oof` for grouped folds. Fit unsupervised steps on the training side of the fold. Fit temperature on a fold that is not the one being scored. Convert logits with `log_softmax` before a probability pool. `align` raises on an id mismatch unless the caller passes `on_mismatch="drop_and_warn"`.
 
-Exact PNG / OCF contests use `png_parity` (or a plugin), not soft class-prob proxies (`SOFT_PROXY` / `soft_proxy_vs_exact_metric`). Multi-task promotion uses equal-mean S=(S₁+…+Sₖ)/k with full-fold `n` — never N-weighted Task3 bias or `n≤400` proxies (`fold_subsample_invalid`).
+Exact PNG / OCF contests use `png_parity` (or a plugin), not soft class-prob proxies (`SOFT_PROXY` / `soft_proxy_vs_exact_metric`). Multi-task promotion uses equal-mean S=(S₁+…+Sₖ)/k with full-fold `n` — never N-weighted Task3 bias or `n≤400` proxies (`fold_subsample_invalid`). mymlfw does not train the spike decoder — contest stacks (`siclink` / `exp09`) do; the framework owns blend, multitask splice/promote, and PNG-zip submit hygiene.
 
 ## Ranked dual-canary
 

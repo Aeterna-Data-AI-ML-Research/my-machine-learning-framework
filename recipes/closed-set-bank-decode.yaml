@@ -3,6 +3,8 @@ tags: [vision, neural, closed-set, bank, ocf, siclink]
 summary: >
   Candidate bank + similarity + Exact-metric MBR + per-group τ/CSLS.
   For glyph-ID / structured→image contests — not closed-set-llm-id TwinHead text.
+  mymlfw does not train the spike decoder (contest siclink/exp09 stack does);
+  framework owns png_parity blend, equal-mean multitask, promote, PNG-zip submit.
 modality: neural
 signatures:
   target_type: multiclass

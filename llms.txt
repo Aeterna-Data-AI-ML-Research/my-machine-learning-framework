@@ -144,7 +144,7 @@ recipe benchmark: items.jsonl plus a scorer callable.
 recipe casmi-ranked-dual-canary: CASMI-shaped ranked MRR@25 dual-canary (Panel + HUBS) → SHIP/FAIL; vault→brain dead ends; night-shift score-only (never auto-submit).
 
 recipe circuit-portfolio: Verified portfolio and receipt hashes.
-recipe closed-set-bank-decode: Candidate bank + similarity + Exact-metric MBR + per-group τ/CSLS. For glyph-ID / structured→image contests — not closed-set-llm-id TwinHead text.
+recipe closed-set-bank-decode: Candidate bank + similarity + Exact-metric MBR + per-group τ/CSLS. For glyph-ID / structured→image contests — not closed-set-llm-id TwinHead text. mymlfw does not train the spike decoder (contest siclink/exp09 stack does); framework owns png_parity blend, equal-mean multitask, promote, PNG-zip submit.
 
 recipe closed-set-llm-id: Shrunk TwinHead, log-linear blend, class-bias prior. For NTL pin laws / debiased promote use recipe ntl-code-comp-pin (machine checks).
 
