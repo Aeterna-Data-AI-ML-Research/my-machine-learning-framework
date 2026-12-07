@@ -217,6 +217,31 @@ async def test_refuse_prune_empty_document() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ambiguous_dead_end_variable_refuses() -> None:
+    store = CampaignBrainStore()
+    summary = _project(store, "Ambiguous")
+    pid = summary.id
+    store.add_dead_end(
+        "org_test", pid, DeadEndCreate(variable="dup", lesson="first")
+    )
+    store.add_dead_end(
+        "org_test", pid, DeadEndCreate(variable="dup", lesson="second")
+    )
+    md = "# Dead ends\n\n## dup\nstatus: active_block\n\nmerged lesson\n"
+    with pytest.raises(ValueError, match="ambiguous_doc_key"):
+        await sync_project_doc(
+            kind=ProjectDocKind.dead_ends,
+            project_id=pid,
+            workspace_id="org_test",
+            body=ProjectDocPut(markdown=md),
+            list_items=lambda: store.list_dead_ends("org_test", pid),
+            create_dead_end=lambda b: store.add_dead_end("org_test", pid, b),
+            update_dead_end=lambda i, b: store.update_dead_end("org_test", pid, i, b),
+            delete_dead_end=lambda i: store.delete_dead_end("org_test", pid, i),
+        )
+
+
+@pytest.mark.asyncio
 async def test_lever_open_requires_goal() -> None:
     store = CampaignBrainStore()
     summary = _project(store, "Lever Goal")

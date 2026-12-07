@@ -143,25 +143,60 @@ def assert_promote_gates(
     if min_z is not None:
         # Prefer paired per-sample deltas (ocf_cand - ocf_base) when present.
         # Avoids broken N=2 between-fold std (e.g. 27.71 vs 22.83 → z≈0.30).
+        # Stuff ``paired_sample_deltas`` (+ optional ``fold_deltas``) into the
+        # multitask JSON before ``promote-check --min-z``.
         paired = np.asarray(data.get("paired_sample_deltas") or [], dtype=float).ravel()
+        folds = np.asarray(data.get("fold_scores") or [], dtype=float).ravel()
         if paired.size >= 2:
+            if not np.isfinite(paired).all():
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    "paired_sample_deltas must be finite (no NaN/Inf).",
+                    n_paired=int(paired.size),
+                )
             mean_d = float(paired.mean())
-            rng = np.random.default_rng(int(data.get("paired_boot_seed", 0)))
+            # Note: mean(paired) need not equal equal-mean Δ (multi-task vs
+            # per-sample OCF). Callers keep both coherent for their contest.
             n_boot = int(data.get("paired_n_boot", 2000))
+            if n_boot < 2:
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    "paired_n_boot must be >= 2 for bootstrap SE.",
+                    paired_n_boot=n_boot,
+                )
+            rng = np.random.default_rng(int(data.get("paired_boot_seed", 0)))
             boots = np.empty(n_boot, dtype=float)
             n = paired.size
             for i in range(n_boot):
                 boots[i] = paired[rng.integers(0, n, size=n)].mean()
             se = float(boots.std(ddof=1))
+            if not np.isfinite(se) or se <= 0.0:
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    "bootstrap SE is non-finite or zero — cannot compute z.",
+                    se=se,
+                )
             z = mean_d / (se + 1e-12)
-            # Also require both folds non-negative when provided
+            if not np.isfinite(z):
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    f"paired_sample_z is non-finite ({z}).",
+                    z=z,
+                )
+            # Both folds non-negative when provided (symmetric).
             fold_deltas = data.get("fold_deltas")
             if fold_deltas is not None and len(fold_deltas) >= 2:
                 d0, d1 = float(fold_deltas[0]), float(fold_deltas[1])
-                if d0 < 0.0 or d1 <= 0.0:
+                if not (np.isfinite(d0) and np.isfinite(d1)):
                     raise MymlfwError(
                         "MULTITASK_Z",
-                        f"fold deltas require Δ_fold0>=0 and Δ_fold1>0; got {d0:.4g}, {d1:.4g}.",
+                        "fold_deltas must be finite.",
+                        fold_deltas=[d0, d1],
+                    )
+                if d0 < 0.0 or d1 < 0.0:
+                    raise MymlfwError(
+                        "MULTITASK_Z",
+                        f"fold deltas require Δ_fold0>=0 and Δ_fold1>=0; got {d0:.4g}, {d1:.4g}.",
                         z=z,
                         fold_deltas=[d0, d1],
                     )
@@ -171,15 +206,40 @@ def assert_promote_gates(
                     f"paired_sample_z={z:.4g} < min_z={min_z}.",
                     z=z,
                 )
-        else:
+        elif folds.size >= 2:
             # Legacy fallback: fold-level scores (discouraged for SiClink)
-            folds = np.asarray(data.get("fold_scores") or [], dtype=float)
-            if folds.size >= 2:
-                z = float((score - float(baseline_equal_mean)) / (folds.std(ddof=1) + 1e-12))
-                if z < float(min_z):
-                    raise MymlfwError(
-                        "MULTITASK_Z",
-                        f"z={z:.4g} < min_z={min_z}.",
-                        z=z,
-                    )
+            if not np.isfinite(folds).all():
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    "fold_scores must be finite (no NaN/Inf).",
+                    n_folds=int(folds.size),
+                )
+            denom = float(folds.std(ddof=1))
+            if not np.isfinite(denom) or denom <= 0.0:
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    "fold_scores std is non-finite or zero — cannot compute z.",
+                    fold_std=denom,
+                )
+            z = float((score - float(baseline_equal_mean)) / (denom + 1e-12))
+            if not np.isfinite(z):
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    f"z is non-finite ({z}).",
+                    z=z,
+                )
+            if z < float(min_z):
+                raise MymlfwError(
+                    "MULTITASK_Z",
+                    f"z={z:.4g} < min_z={min_z}.",
+                    z=z,
+                )
+        else:
+            raise MymlfwError(
+                "MULTITASK_Z",
+                "min_z set but no usable series: add paired_sample_deltas="
+                "[ocf_cand-ocf_base,...] (optional fold_deltas=[d0,d1]) or "
+                "fold_scores (>=2 finite) on the multitask JSON before "
+                "promote-check --min-z.",
+            )
     return {"ok": True, "equal_mean": score, "delta": delta, "z": z}

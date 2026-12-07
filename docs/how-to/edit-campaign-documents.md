@@ -17,7 +17,7 @@ Legacy `#…/roadmap` still opens Strategies.
 ## Edit the document
 
 1. Open the tab → **Edit document**.
-2. Keep `<!-- id: … -->` lines under each `##` heading so Save updates existing rows. A stale/unknown id falls back to a unique variable/title match (does not duplicate).
+2. Keep `<!-- id: … -->` lines under each `##` heading so Save updates existing rows. A stale/unknown id falls back to a unique variable/title match (does not duplicate). Two rows sharing the same variable/title without ids refuse save (`ambiguous_doc_key`).
 3. Click **Save document**. Optional **Prune missing sections** soft-deletes rows that disappeared from the markdown (Dead ends / Strategies only). Prune with an empty document is refused.
 4. Meta lines (`status:`, `priority:`, …) must sit at the **top** of each section (before the blank line). Prose below may mention those words freely.
 

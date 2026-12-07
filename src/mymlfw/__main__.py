@@ -408,7 +408,17 @@ def _parser() -> argparse.ArgumentParser:
     mt_promo.add_argument("--path", required=True)
     mt_promo.add_argument("--baseline", type=float, required=True)
     mt_promo.add_argument("--min-delta", type=float, default=0.001)
-    mt_promo.add_argument("--min-z", type=float, default=None)
+    mt_promo.add_argument(
+        "--min-z",
+        type=float,
+        default=None,
+        help=(
+            "Require z >= this value. Prefers JSON field paired_sample_deltas "
+            "(per-sample ocf_cand-ocf_base, optional fold_deltas=[d0,d1], "
+            "paired_n_boot, paired_boot_seed); else fold_scores. "
+            "Refuses NaN/Inf and missing series."
+        ),
+    )
     mt_promo.add_argument("--require-n", type=int, default=None)
 
     canary = sub.add_parser("canary", exit_on_error=False)

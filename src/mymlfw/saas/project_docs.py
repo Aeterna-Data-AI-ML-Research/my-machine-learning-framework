@@ -246,12 +246,15 @@ def _resolve_row_id(
 
     Unknown/stale ids do **not** create duplicates — they fall back to key match
     or create-as-new without treating the bad id as authoritative.
+    Ambiguous keys (2+ rows sharing variable/title) raise ValueError.
     """
     if section_id and section_id in by_id:
         return section_id
     matches = by_key.get(key) or []
     if len(matches) == 1:
         return matches[0]
+    if len(matches) > 1:
+        raise ValueError(f"ambiguous_doc_key:{key}")
     return None
 
 

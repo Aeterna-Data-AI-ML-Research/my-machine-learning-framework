@@ -65,6 +65,54 @@ def test_multitask_splice_equal_mean_not_n_weighted(tmp_path: Path) -> None:
     assert ok["ok"] is True
 
 
+def test_promote_gates_paired_z_rejects_nan_and_missing() -> None:
+    from mymlfw.campaign.multitask import assert_promote_gates
+    from mymlfw.errors import MymlfwError
+
+    base = {
+        "tasks": {"t1": {"score": 0.42, "n": 100}},
+        "equal_mean": 0.42,
+    }
+    # Missing series with min_z
+    with pytest.raises(MymlfwError) as exc:
+        assert_promote_gates(dict(base), baseline_equal_mean=0.40, min_delta=0.001, min_z=2.0)
+    assert exc.value.error_code == "MULTITASK_Z"
+
+    # NaN paired
+    bad = {
+        **base,
+        "paired_sample_deltas": [0.01, float("nan"), 0.02],
+    }
+    with pytest.raises(MymlfwError) as exc2:
+        assert_promote_gates(bad, baseline_equal_mean=0.40, min_delta=0.001, min_z=0.0)
+    assert exc2.value.error_code == "MULTITASK_Z"
+    assert "finite" in (exc2.value.suggested_fix or "").lower()
+
+    # Asymmetric fold zeros both allowed (>=0); negative rejected
+    good = {
+        **base,
+        "paired_sample_deltas": [0.02] * 50,
+        "fold_deltas": [0.0, 0.01],
+        "paired_n_boot": 200,
+        "paired_boot_seed": 1,
+    }
+    ok = assert_promote_gates(
+        good, baseline_equal_mean=0.40, min_delta=0.001, min_z=0.0
+    )
+    assert ok["z"] is not None
+    neg = {**good, "fold_deltas": [-0.01, 0.02]}
+    with pytest.raises(MymlfwError) as exc3:
+        assert_promote_gates(neg, baseline_equal_mean=0.40, min_delta=0.001, min_z=0.0)
+    assert exc3.value.error_code == "MULTITASK_Z"
+
+    # Legacy fold_scores still works
+    legacy = {**base, "fold_scores": [0.41, 0.43]}
+    ok2 = assert_promote_gates(
+        legacy, baseline_equal_mean=0.40, min_delta=0.001, min_z=0.0
+    )
+    assert ok2["z"] is not None
+
+
 def test_kaggle_png_csv_zip(tmp_path: Path) -> None:
     pytest.importorskip("PIL")
     from PIL import Image

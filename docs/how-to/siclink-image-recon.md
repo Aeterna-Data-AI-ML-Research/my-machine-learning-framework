@@ -51,6 +51,19 @@ python -m mymlfw multitask promote-check \
 
 `set-score` writes one task directly when you already have a collapsed score. `promote-check` fails with `MULTITASK_DELTA`, `MULTITASK_Z`, or `MULTITASK_SUBSAMPLE` (`fold_subsample_invalid`).
 
+For `--min-z`, stash paired per-sample OCF deltas on the multitask JSON (preferred over 2-fold `fold_scores`):
+
+```json
+{
+  "paired_sample_deltas": [0.012, -0.001, 0.008],
+  "fold_deltas": [0.01, 0.004],
+  "paired_n_boot": 2000,
+  "paired_boot_seed": 0
+}
+```
+
+Finite values required; both fold deltas must be ≥ 0 when present. Missing series with `--min-z` refuses (`MULTITASK_Z`).
+
 ## 3. Submission shape (PNG-in-CSV zip)
 
 ```bash

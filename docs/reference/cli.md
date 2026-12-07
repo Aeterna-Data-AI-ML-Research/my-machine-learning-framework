@@ -72,7 +72,7 @@ Flags below are the ones the parser requires or commonly takes. Defaults are the
 | `submit check` | `--kind id_label\|ranked\|kaggle_png_csv_zip`, `--file`. `--label-col` / `--png-col` / `--n-ids` / `--max-k`. |
 | `multitask set-score` | `--path`, `--task`, `--score`. Optional `--n`, `--group`. |
 | `multitask splice` | `--path`, `--task`, `--group`, `--score`. Optional `--n`. |
-| `multitask promote-check` | `--path`, `--baseline`. Optional `--min-delta`, `--min-z`, `--require-n`. |
+| `multitask promote-check` | `--path`, `--baseline`. Optional `--min-delta`, `--min-z`, `--require-n`. For `--min-z`, put `paired_sample_deltas` (preferred) or `fold_scores` on the JSON; optional `fold_deltas` (≥0 each). NaN/missing series → `MULTITASK_Z`. |
 | `simulate-test` | `--train`, `--out`. `--rows` defaults to 25000. `--sample-seconds` defaults to 1. |
 
 ## Canary, dirs, levers
