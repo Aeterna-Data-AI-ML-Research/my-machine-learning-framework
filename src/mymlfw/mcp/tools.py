@@ -112,9 +112,9 @@ async def tool_list_projects(
 async def tool_ntl_status(
     *,
     pats: PatStore,
+    project_id: str,
     headers: dict[str, str] | None = None,
     pat: str | None = None,
-    project_id: str | None = None,
     contest_dir: str | None = None,
     fire_state_path: str | None = None,
     gate_json_path: str | None = None,
@@ -124,19 +124,24 @@ async def tool_ntl_status(
     auth = await _auth(pats=pats, headers=headers, pat=pat, scopes=("mcp:worker",))
     if isinstance(auth, dict):
         return auth
-    if project_id:
-        try:
-            _require_project(auth, project_id)
-        except PermissionError as exc:
-            return auth_error_payload(exc) or _err("permission_denied", str(exc))
+    try:
+        _require_project(auth, project_id)
+    except PermissionError as exc:
+        return auth_error_payload(exc) or _err("permission_denied", str(exc))
+    from mymlfw.errors import MymlfwError
     from mymlfw.saas.ntl_status import read_ntl_status
+    from mymlfw.saas.project_fs import resolve_project_workdir
 
-    return read_ntl_status(
-        contest_dir=contest_dir,
-        fire_state_path=fire_state_path,
-        gate_json_path=gate_json_path,
-        pin_id=pin_id,
-    )
+    try:
+        root = resolve_project_workdir(project_id, contest_dir)
+        return read_ntl_status(
+            contest_dir=str(root),
+            fire_state_path=fire_state_path,
+            gate_json_path=gate_json_path,
+            pin_id=pin_id,
+        )
+    except MymlfwError as exc:
+        return _err(exc.error_code, exc.suggested_fix or exc.error_code)
 
 
 async def tool_get_project_dashboard(
@@ -951,6 +956,7 @@ async def tool_launch_cloud_runner(
     pat: str | None = None,
     spot: bool = True,
     idempotency_key: str | None = None,
+    local_probe_record: str | dict | None = None,
 ) -> dict[str, Any]:
     from mymlfw.saas.providers.service import CloudProviderError
 
@@ -960,6 +966,7 @@ async def tool_launch_cloud_runner(
             gpu_type=gpu_type,
             quote_accepted_micros_hr=cost_estimate_micros_hr,
             spot=spot,
+            local_probe_record=local_probe_record,
         ).model_dump(mode="json")
 
     try:

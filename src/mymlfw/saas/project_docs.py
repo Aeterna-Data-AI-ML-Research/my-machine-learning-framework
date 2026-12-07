@@ -310,11 +310,15 @@ async def sync_project_doc(
         by_var = _index_by_key(existing_rows, "variable")
         if body.prune_missing and not sections and existing:
             raise ValueError("refuse_prune_empty_document")
-        if body.prune_missing and body.expected_item_ids is not None:
+        if body.prune_missing:
+            if body.expected_item_ids is None:
+                raise ValueError("expected_item_ids_required_for_prune")
             live = {str(i) for i in existing}
             expected = {str(i) for i in body.expected_item_ids}
             if live != expected:
                 raise ValueError("stale_document_reload")
+        # Validate the whole changeset before mutation.
+        prepared_dead: list[dict[str, Any]] = []
         for sec in sections:
             variable = sec["title"].strip()[:240]
             lesson = (sec["body"] or variable)[:2000]
@@ -322,14 +326,27 @@ async def sync_project_doc(
                 continue
             try:
                 status = DeadEndStatus(sec["status"]) if sec["status"] else DeadEndStatus.active_block
-            except ValueError:
-                status = DeadEndStatus.active_block
+            except ValueError as exc:
+                raise ValueError(f"invalid_dead_end_status:{sec['status']}") from exc
             item_id = _resolve_row_id(
                 section_id=sec["id"],
                 key=variable,
                 by_id=existing,
                 by_key=by_var,
             )
+            prepared_dead.append(
+                {
+                    "variable": variable,
+                    "lesson": lesson,
+                    "status": status,
+                    "item_id": item_id,
+                }
+            )
+        for row in prepared_dead:
+            variable = row["variable"]
+            lesson = row["lesson"]
+            status = row["status"]
+            item_id = row["item_id"]
             if item_id and update_dead_end:
                 await _maybe_await(
                     update_dead_end(
@@ -375,7 +392,9 @@ async def sync_project_doc(
         by_title = _index_by_key(existing_rows, "title")
         if body.prune_missing and not sections and existing:
             raise ValueError("refuse_prune_empty_document")
-        if body.prune_missing and body.expected_item_ids is not None:
+        if body.prune_missing:
+            if body.expected_item_ids is None:
+                raise ValueError("expected_item_ids_required_for_prune")
             live = {str(i) for i in existing}
             expected = {str(i) for i in body.expected_item_ids}
             if live != expected:

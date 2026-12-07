@@ -137,8 +137,8 @@ def build_mcp_server(
         ),
     )
     async def ntl_status(
+        project_id: str,
         ctx: Context,
-        project_id: str | None = None,
         contest_dir: str | None = None,
         fire_state_path: str | None = None,
         gate_json_path: str | None = None,
@@ -565,6 +565,7 @@ def build_mcp_server(
         ctx: Context,
         spot: bool = True,
         idempotency_key: str | None = None,
+        local_probe_record: str | None = None,
         pat: str | None = None,
     ) -> dict[str, Any]:
         rt = _runtime(ctx)
@@ -578,6 +579,7 @@ def build_mcp_server(
             pat=pat,
             spot=spot,
             idempotency_key=idempotency_key,
+            local_probe_record=local_probe_record,
         )
 
     @server.tool(
@@ -845,8 +847,9 @@ def build_mcp_server(
     async def diff_ranked_submissions(
         path_a: str,
         path_b: str,
+        project_id: str,
         ctx: Context,
-        project_id: str | None = None,
+        contest_dir: str | None = None,
         pat: str | None = None,
     ) -> dict[str, Any]:
         rt = _runtime(ctx)
@@ -859,6 +862,7 @@ def build_mcp_server(
             headers=_headers(ctx),
             pat=pat,
             project_id=project_id,
+            contest_dir=contest_dir,
         )
 
     @server.tool(
@@ -872,10 +876,11 @@ def build_mcp_server(
         panel_path: str,
         hubs_path: str,
         submission_path: str,
+        project_id: str,
         ctx: Context,
         baseline_panel_mrr: float | None = None,
         baseline_hubs_mrr: float | None = None,
-        project_id: str | None = None,
+        contest_dir: str | None = None,
         pat: str | None = None,
     ) -> dict[str, Any]:
         rt = _runtime(ctx)
@@ -891,6 +896,7 @@ def build_mcp_server(
             baseline_panel_mrr=baseline_panel_mrr,
             baseline_hubs_mrr=baseline_hubs_mrr,
             project_id=project_id,
+            contest_dir=contest_dir,
         )
 
     @server.tool(
@@ -902,9 +908,9 @@ def build_mcp_server(
     )
     async def ingest_vault_brain(
         project_id: str,
-        contest_dir: str,
         idempotency_key: str,
         ctx: Context,
+        contest_dir: str | None = None,
         pat: str | None = None,
     ) -> dict[str, Any]:
         rt = _runtime(ctx)

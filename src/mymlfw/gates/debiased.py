@@ -76,11 +76,9 @@ def debiased_promote(
     bp_imb = None if base_i is None else (ba_imb - base_i) * 10_000.0
     if bp_full is None or bp_imb is None:
         # Report-only without both baselines — never approve promotion.
+        # Keep bp_* as None so agents do not misread absolute BA as a gain.
         promote = False
         reason = "baselines_required_for_bp_gate"
-        if base_f is None and base_i is None:
-            bp_full = ba_full * 10_000.0
-            bp_imb = ba_imb * 10_000.0
     else:
         promote = bp_full >= float(min_bp) and bp_imb >= float(min_bp)
         reason = "ok" if promote else "below_min_bp"

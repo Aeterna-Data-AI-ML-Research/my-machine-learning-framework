@@ -86,7 +86,14 @@ def submit_and_wait(
             stdout=(proc.stdout or "")[:500],
         )
     submit_ref = _extract_submission_ref(proc.stdout or "", proc.stderr or "")
-    file_name = path.name
+    if not submit_ref:
+        raise MymlfwError(
+            "KAGGLE_SUBMIT_REF",
+            "kaggle submit did not return a submission id — refuse score polling "
+            "to avoid attaching another row's public score.",
+            stdout=(proc.stdout or "")[:300],
+            stderr=(proc.stderr or "")[:300],
+        )
     deadline = time.monotonic() + float(timeout_seconds)
     last: dict[str, Any] = {}
     while time.monotonic() < deadline:
@@ -104,8 +111,6 @@ def submit_and_wait(
         score, matched = _parse_matched_public_score(
             text,
             submission_ref=submit_ref,
-            file_name=file_name,
-            message=message,
         )
         last = {
             "raw_head": text[:400],
@@ -147,11 +152,11 @@ def _extract_submission_ref(*texts: str) -> str | None:
 def _parse_matched_public_score(
     csv_text: str,
     *,
-    submission_ref: str | None,
-    file_name: str,
-    message: str,
+    submission_ref: str,
 ) -> tuple[float | None, bool]:
-    """Return (score, matched) only for the submission we just sent."""
+    """Return (score, matched) only for the submission id we just sent."""
+    if not submission_ref:
+        return None, False
     lines = [ln for ln in (csv_text or "").splitlines() if ln.strip()]
     if len(lines) < 2:
         return None, False
@@ -175,17 +180,12 @@ def _parse_matched_public_score(
         return None
 
     def _matches(row: dict[str, Any]) -> bool:
-        blob = " ".join(str(v) for v in row.values())
-        if submission_ref and submission_ref in blob:
-            return True
-        # fileName / description / file often carry the upload name or -m message
-        for key in ("fileName", "file", "description", "fileName", "name", "message"):
-            val = str(row.get(key) or "")
-            if file_name and file_name in val:
+        for key in ("ref", "submissionId", "submission_id", "id", "Id"):
+            if str(row.get(key) or "") == str(submission_ref):
                 return True
-            if message and message in val:
-                return True
-        return False
+        # Fallback: exact token in a dedicated-looking field blob only when
+        # the id appears as its own CSV cell value.
+        return any(str(v) == str(submission_ref) for v in row.values())
 
     for row in rows:
         if _matches(row):

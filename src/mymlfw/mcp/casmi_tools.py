@@ -47,16 +47,41 @@ def _require_contest_enforcer(workspace_id: str) -> dict[str, Any] | None:
     return None
 
 
-def _vault_root_for_project(project_id: str, contest_dir: str | None) -> Path:
-    if contest_dir:
-        return Path(contest_dir).expanduser().resolve()
-    base = os.environ.get("MYMLFW_VAULT_ROOT", "").strip()
-    if not base:
-        raise MymlfwError(
-            "VAULT_PATH",
-            "Pass contest_dir or set MYMLFW_VAULT_ROOT for project-owned vault writes.",
-        )
-    return (Path(base).expanduser().resolve() / project_id)
+def _project_workdir(project_id: str, contest_dir: str | None = None) -> Path:
+    from mymlfw.saas.project_fs import resolve_project_workdir
+
+    return resolve_project_workdir(project_id, contest_dir)
+
+
+def _confine(path: str, root: Path) -> Path:
+    from mymlfw.saas.project_fs import confine_under_root
+
+    return confine_under_root(path, root)
+
+
+async def _linked_competition(
+    *,
+    workspace_id: str,
+    project_id: str,
+    mongo_client: Any | None,
+) -> str:
+    db = _mongo_db(mongo_client)
+    try:
+        if db is not None:
+            from mymlfw.saas.db import project_data
+
+            proj = await project_data.get_project(db, workspace_id, project_id)
+            if isinstance(proj, dict):
+                return str(proj.get("kaggle_competition") or proj.get("competition") or "")
+        else:
+            from mymlfw.saas.brain_store import BRAIN_STORE
+
+            summary = BRAIN_STORE.get_project(workspace_id, project_id)
+            if summary is not None:
+                return str(getattr(summary, "kaggle_competition", None) or "")
+    except Exception:  # noqa: BLE001
+        return ""
+    return ""
 
 
 async def tool_kaggle_refresh(
@@ -85,6 +110,21 @@ async def tool_kaggle_refresh(
     blocked = _require_contest_enforcer(workspace_id)
     if blocked:
         return blocked
+    linked = await _linked_competition(
+        workspace_id=workspace_id, project_id=project_id, mongo_client=mongo_client
+    )
+    use_competition = (competition or linked or "").strip()
+    if not use_competition:
+        return _err(
+            "competition_required",
+            "Pass competition or link kaggle_competition on the project.",
+        )
+    if competition and linked and competition != linked:
+        return _err(
+            "competition_mismatch",
+            "competition must match the project's linked Kaggle competition.",
+            suggested_fix=f"Use competition={linked!r} for this project.",
+        )
     from mymlfw.saas.brain_store import BRAIN_STORE
     from mymlfw.saas.casmi_ops import refresh_kaggle_intel_for_project
 
@@ -96,7 +136,7 @@ async def tool_kaggle_refresh(
                 None,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                competition=competition,
+                competition=use_competition,
                 live=live,
                 discussions=discussions,
                 kernels=kernels,
@@ -112,7 +152,7 @@ async def tool_kaggle_refresh(
                 BRAIN_STORE,
                 workspace_id=workspace_id,
                 project_id=project_id,
-                competition=competition,
+                competition=use_competition,
                 live=live,
                 discussions=discussions,
                 kernels=kernels,
@@ -157,45 +197,20 @@ async def tool_kaggle_submit_lifecycle(
         return blocked
     from mymlfw.saas.casmi_ops import submit_lifecycle_snapshot
 
-    linked_competition = ""
-    linked_token = ""
-    db = _mongo_db(mongo_client)
-    try:
-        if db is not None:
-            from mymlfw.saas.db import project_data
-
-            proj = await project_data.get_project(db, workspace_id, project_id)
-            if proj is not None:
-                if hasattr(proj, "model_dump"):
-                    pdata = proj.model_dump(mode="json")
-                elif isinstance(proj, dict):
-                    pdata = proj
-                else:
-                    pdata = getattr(proj, "__dict__", {}) or {}
-                linked_competition = str(
-                    pdata.get("kaggle_competition")
-                    or pdata.get("competition")
-                    or ""
-                )
-        else:
-            from mymlfw.saas.brain_store import BRAIN_STORE
-
-            summary = BRAIN_STORE.get_project(workspace_id, project_id)
-            if summary is not None:
-                linked_competition = str(
-                    getattr(summary, "kaggle_competition", None) or ""
-                )
-    except Exception:  # noqa: BLE001
-        linked_competition = linked_competition or ""
-
+    linked_competition = await _linked_competition(
+        workspace_id=workspace_id, project_id=project_id, mongo_client=mongo_client
+    )
     use_competition = (competition or linked_competition or "").strip()
+    if not use_competition:
+        return _err(
+            "competition_required",
+            "Pass competition or link kaggle_competition on the project before lifecycle reads.",
+        )
     if competition and linked_competition and competition != linked_competition:
         return _err(
             "competition_mismatch",
             "competition must match the project's linked Kaggle competition.",
             suggested_fix=f"Use competition={linked_competition!r} for this project.",
-            project_competition=linked_competition,
-            requested=competition,
         )
     snap = submit_lifecycle_snapshot(
         submissions=submissions,
@@ -204,18 +219,16 @@ async def tool_kaggle_submit_lifecycle(
     )
     if use_competition and not submissions and not kernels:
         try:
-            from mymlfw.saas.kaggle_client import (
-                fetch_kernels,
-                fetch_submissions,
-                resolve_kaggle_token,
-            )
+            from mymlfw.saas.kaggle_client import fetch_kernels, fetch_submissions
 
-            # Prefer project-linked secret env; fall back to default resolver.
-            linked_token = (
-                os.environ.get(f"MYMLFW_KAGGLE_TOKEN_{project_id}", "").strip()
-                or os.environ.get("MYMLFW_KAGGLE_TOKEN", "").strip()
-            )
-            token = linked_token or resolve_kaggle_token()
+            # Project-scoped token only — no silent fallback to the host default.
+            token = os.environ.get(f"MYMLFW_KAGGLE_TOKEN_{project_id}", "").strip()
+            if not token:
+                return _err(
+                    "kaggle_token_required",
+                    "Set MYMLFW_KAGGLE_TOKEN_<project_id> for private Kaggle reads.",
+                    suggested_fix="Provision a project-linked Kaggle token env var.",
+                )
             snap = submit_lifecycle_snapshot(
                 submissions=fetch_submissions(use_competition, token=token),
                 kernels=fetch_kernels(use_competition, token=token, page_size=25, mine=True),
@@ -326,9 +339,10 @@ async def tool_append_vault_law(
     from mymlfw.saas.casmi_ops import append_vault_law
 
     try:
-        root = _vault_root_for_project(project_id, contest_dir)
+        root = _project_workdir(project_id, contest_dir)
+        safe_vault = _confine(vault_path, root)
         return append_vault_law(
-            vault_path, law_id=law_id, text=text, allowed_root=root
+            safe_vault, law_id=law_id, text=text, allowed_root=root
         )
     except MymlfwError as exc:
         return _err(
@@ -343,25 +357,29 @@ async def tool_diff_ranked_submissions(
     path_a: str,
     path_b: str,
     pats: PatStore,
+    project_id: str,
     headers: dict[str, str] | None = None,
     pat: str | None = None,
-    project_id: str | None = None,
+    contest_dir: str | None = None,
 ) -> dict[str, Any]:
     auth = await _auth(pats=pats, headers=headers, pat=pat, scopes=("mcp:worker",))
     if isinstance(auth, dict):
         return auth
-    if project_id:
-        try:
-            workspace_id = _require_project(auth, project_id)
-        except PermissionError as exc:
-            return auth_error_payload(exc) or _err("permission_denied", str(exc))
-        blocked = _require_contest_enforcer(workspace_id)
-        if blocked:
-            return blocked
+    try:
+        workspace_id = _require_project(auth, project_id)
+    except PermissionError as exc:
+        return auth_error_payload(exc) or _err("permission_denied", str(exc))
+    blocked = _require_contest_enforcer(workspace_id)
+    if blocked:
+        return blocked
     from mymlfw.saas.casmi_ops import run_diff_ranked
 
     try:
-        return run_diff_ranked(path_a, path_b)
+        root = _project_workdir(project_id, contest_dir)
+        return run_diff_ranked(
+            _confine(path_a, root),
+            _confine(path_b, root),
+        )
     except MymlfwError as exc:
         return _err(
             exc.error_code,
@@ -376,30 +394,31 @@ async def tool_dual_canary(
     hubs_path: str,
     submission_path: str,
     pats: PatStore,
+    project_id: str,
     headers: dict[str, str] | None = None,
     pat: str | None = None,
     baseline_panel_mrr: float | None = None,
     baseline_hubs_mrr: float | None = None,
-    project_id: str | None = None,
+    contest_dir: str | None = None,
 ) -> dict[str, Any]:
     auth = await _auth(pats=pats, headers=headers, pat=pat, scopes=("mcp:worker",))
     if isinstance(auth, dict):
         return auth
-    if project_id:
-        try:
-            workspace_id = _require_project(auth, project_id)
-        except PermissionError as exc:
-            return auth_error_payload(exc) or _err("permission_denied", str(exc))
-        blocked = _require_contest_enforcer(workspace_id)
-        if blocked:
-            return blocked
+    try:
+        workspace_id = _require_project(auth, project_id)
+    except PermissionError as exc:
+        return auth_error_payload(exc) or _err("permission_denied", str(exc))
+    blocked = _require_contest_enforcer(workspace_id)
+    if blocked:
+        return blocked
     from mymlfw.saas.casmi_ops import run_dual_canary
 
     try:
+        root = _project_workdir(project_id, contest_dir)
         return run_dual_canary(
-            panel_path=panel_path,
-            hubs_path=hubs_path,
-            submission_path=submission_path,
+            panel_path=_confine(panel_path, root),
+            hubs_path=_confine(hubs_path, root),
+            submission_path=_confine(submission_path, root),
             baseline_panel_mrr=baseline_panel_mrr,
             baseline_hubs_mrr=baseline_hubs_mrr,
         )
@@ -415,9 +434,9 @@ async def tool_ingest_vault_brain(
     *,
     project_id: str,
     pats: PatStore,
-    contest_dir: str,
     headers: dict[str, str] | None = None,
     pat: str | None = None,
+    contest_dir: str | None = None,
     idempotency_key: str | None = None,
     mongo_client: Any | None = None,
 ) -> dict[str, Any]:
@@ -441,17 +460,17 @@ async def tool_ingest_vault_brain(
         ingest_vault_paths_mongo,
     )
 
-    root = Path(contest_dir).expanduser().resolve()
+    try:
+        root = _project_workdir(project_id, contest_dir)
+    except MymlfwError as exc:
+        return _err(exc.error_code, exc.suggested_fix or exc.error_code)
     paths = discover_vault_files(str(root))
-    # Refuse any discovered path that escaped the contest root (symlink).
     safe_paths = []
     for p in paths:
-        resolved = Path(p).resolve()
         try:
-            resolved.relative_to(root)
-        except ValueError:
+            safe_paths.append(str(_confine(p, root)))
+        except MymlfwError:
             continue
-        safe_paths.append(str(resolved))
     db = _mongo_db(mongo_client)
     if db is not None:
         try:
