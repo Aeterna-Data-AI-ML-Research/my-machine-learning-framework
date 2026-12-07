@@ -1,4 +1,4 @@
-mymlfw 0.4.0
+mymlfw 0.5.0
 docs docs/index.md
 
 CLI python -m mymlfw version

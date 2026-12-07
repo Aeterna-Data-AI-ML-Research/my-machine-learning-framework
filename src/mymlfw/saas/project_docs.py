@@ -42,6 +42,29 @@ def _dump(obj: Any) -> dict[str, Any]:
     return dict(obj)
 
 
+def _parse_leading_meta(body: str) -> tuple[dict[str, str], str]:
+    """Take ``key: value`` lines only from the top of a section.
+
+    Stops at the first blank line or non-meta line so lesson/plan prose may
+    mention ``status:`` without being stripped.
+    """
+    meta: dict[str, str] = {}
+    lines = (body or "").splitlines()
+    idx = 0
+    while idx < len(lines):
+        raw = lines[idx]
+        if not raw.strip():
+            idx += 1
+            break
+        m = _META_LINE.match(raw.strip())
+        if not m:
+            break
+        meta[m.group(1).lower()] = m.group(2).strip()
+        idx += 1
+    rest = "\n".join(lines[idx:]).strip()
+    return meta, rest
+
+
 def _split_sections(markdown: str) -> list[dict[str, str]]:
     text = markdown or ""
     parts = _SECTION_RE.split(text)
@@ -56,10 +79,7 @@ def _split_sections(markdown: str) -> list[dict[str, str]]:
         id_match = _ID_RE.search(body)
         item_id = id_match.group(1) if id_match else ""
         body_wo_id = _ID_RE.sub("", body, count=1).strip()
-        meta: dict[str, str] = {}
-        for m in _META_LINE.finditer(body_wo_id):
-            meta[m.group(1).lower()] = m.group(2).strip()
-        cleaned = _META_LINE.sub("", body_wo_id).strip()
+        meta, cleaned = _parse_leading_meta(body_wo_id)
         # Optional ### Result block for strategies
         result = ""
         result_metric = meta.get("metric")
@@ -67,13 +87,10 @@ def _split_sections(markdown: str) -> list[dict[str, str]]:
             head, _, tail = cleaned.partition("### Result")
             cleaned = head.strip()
             result_body = tail.strip()
-            m2 = re.search(r"(?im)^metric\s*:\s*(.+)$", result_body)
-            if m2:
-                result_metric = m2.group(1).strip()
-                result_body = re.sub(
-                    r"(?im)^metric\s*:\s*.+$", "", result_body, count=1
-                ).strip()
-            result = result_body
+            # Result meta only at the top of the Result block
+            rmeta, result = _parse_leading_meta(result_body)
+            if rmeta.get("metric"):
+                result_metric = rmeta["metric"]
         out.append(
             {
                 "id": item_id,
@@ -207,6 +224,37 @@ def render_project_doc(
     )
 
 
+def _index_by_key(rows: list[dict[str, Any]], key: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        k = str(row.get(key) or "").strip()
+        rid = str(row.get("id") or "")
+        if not k or not rid:
+            continue
+        out.setdefault(k, []).append(rid)
+    return out
+
+
+def _resolve_row_id(
+    *,
+    section_id: str,
+    key: str,
+    by_id: dict[str, dict[str, Any]],
+    by_key: dict[str, list[str]],
+) -> str | None:
+    """Prefer stable HTML comment id; else unique key match (variable/title).
+
+    Unknown/stale ids do **not** create duplicates — they fall back to key match
+    or create-as-new without treating the bad id as authoritative.
+    """
+    if section_id and section_id in by_id:
+        return section_id
+    matches = by_key.get(key) or []
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 async def sync_project_doc(
     *,
     kind: ProjectDocKind,
@@ -229,7 +277,11 @@ async def sync_project_doc(
     seen_ids: set[str] = set()
 
     if kind == ProjectDocKind.dead_ends:
-        existing = {_dump(x)["id"]: _dump(x) for x in await _maybe_await(list_items())}
+        existing_rows = [_dump(x) for x in await _maybe_await(list_items())]
+        existing = {r["id"]: r for r in existing_rows}
+        by_var = _index_by_key(existing_rows, "variable")
+        if body.prune_missing and not sections and existing:
+            raise ValueError("refuse_prune_empty_document")
         for sec in sections:
             variable = sec["title"].strip()[:240]
             lesson = (sec["body"] or variable)[:2000]
@@ -239,8 +291,13 @@ async def sync_project_doc(
                 status = DeadEndStatus(sec["status"]) if sec["status"] else DeadEndStatus.active_block
             except ValueError:
                 status = DeadEndStatus.active_block
-            item_id = sec["id"]
-            if item_id and item_id in existing and update_dead_end:
+            item_id = _resolve_row_id(
+                section_id=sec["id"],
+                key=variable,
+                by_id=existing,
+                by_key=by_var,
+            )
+            if item_id and update_dead_end:
                 await _maybe_await(
                     update_dead_end(
                         item_id,
@@ -248,13 +305,30 @@ async def sync_project_doc(
                     )
                 )
                 seen_ids.add(item_id)
+                # Keep indexes coherent within one save
+                prev = existing.get(item_id) or {}
+                old_var = str(prev.get("variable") or "")
+                if old_var and old_var in by_var:
+                    by_var[old_var] = [i for i in by_var[old_var] if i != item_id]
+                by_var.setdefault(variable, [])
+                if item_id not in by_var[variable]:
+                    by_var[variable].append(item_id)
+                existing[item_id] = {
+                    **prev,
+                    "variable": variable,
+                    "lesson": lesson,
+                    "status": status.value,
+                }
             elif create_dead_end:
                 created = await _maybe_await(
                     create_dead_end(
                         DeadEndCreate(variable=variable, lesson=lesson, status=status)
                     )
                 )
-                seen_ids.add(_dump(created)["id"])
+                cid = _dump(created)["id"]
+                seen_ids.add(cid)
+                existing[cid] = _dump(created)
+                by_var.setdefault(variable, []).append(cid)
         if body.prune_missing and delete_dead_end:
             for eid in list(existing):
                 if eid not in seen_ids:
@@ -263,7 +337,11 @@ async def sync_project_doc(
         return render_project_doc(project_id=project_id, kind=kind, items=items)
 
     if kind == ProjectDocKind.strategies:
-        existing = {_dump(x)["id"]: _dump(x) for x in await _maybe_await(list_items())}
+        existing_rows = [_dump(x) for x in await _maybe_await(list_items())]
+        existing = {r["id"]: r for r in existing_rows}
+        by_title = _index_by_key(existing_rows, "title")
+        if body.prune_missing and not sections and existing:
+            raise ValueError("refuse_prune_empty_document")
         for sec in sections:
             title = sec["title"].strip()[:240]
             plan = (sec["body"] or title)[:8000]
@@ -287,22 +365,31 @@ async def sync_project_doc(
                     metric = float(sec["result_metric"])
                 except ValueError:
                     metric = None
-            item_id = sec["id"]
-            if item_id and item_id in existing and update_strategy:
-                await _maybe_await(
-                    update_strategy(
-                        item_id,
-                        RoadmapStrategyUpdate(
-                            title=title,
-                            plan=plan,
-                            status=status,
-                            priority=priority,
-                            result=sec["result"] or None,
-                            result_metric=metric,
-                        ),
-                    )
-                )
+            item_id = _resolve_row_id(
+                section_id=sec["id"],
+                key=title,
+                by_id=existing,
+                by_key=by_title,
+            )
+            patch = RoadmapStrategyUpdate(
+                title=title,
+                plan=plan,
+                status=status,
+                priority=priority,
+                result=sec["result"] or None,
+                result_metric=metric,
+            )
+            if item_id and update_strategy:
+                await _maybe_await(update_strategy(item_id, patch))
                 seen_ids.add(item_id)
+                prev = existing.get(item_id) or {}
+                old_title = str(prev.get("title") or "")
+                if old_title and old_title in by_title:
+                    by_title[old_title] = [i for i in by_title[old_title] if i != item_id]
+                by_title.setdefault(title, [])
+                if item_id not in by_title[title]:
+                    by_title[title].append(item_id)
+                existing[item_id] = {**prev, "title": title, "plan": plan}
             elif create_strategy:
                 created = await _maybe_await(
                     create_strategy(
@@ -313,6 +400,8 @@ async def sync_project_doc(
                 )
                 cid = _dump(created)["id"]
                 seen_ids.add(cid)
+                existing[cid] = _dump(created)
+                by_title.setdefault(title, []).append(cid)
                 if (sec["result"] or metric is not None) and update_strategy:
                     await _maybe_await(
                         update_strategy(
@@ -347,6 +436,8 @@ async def sync_project_doc(
         except ValueError:
             band_low, band_high = 0.0, 0.05
         goal_id = sec["goal_id"] or default_goal_id
+        if item_id and item_id not in existing:
+            raise ValueError(f"unknown_lever_id:{item_id}")
         if item_id and item_id in existing:
             seen_ids.add(item_id)
             cur = existing[item_id]
@@ -366,21 +457,30 @@ async def sync_project_doc(
                 )
                 open_ids.discard(item_id)
             continue
-        if status == "open" and open_lever and goal_id and not open_ids:
-            created = await _maybe_await(
-                open_lever(
-                    ExperimentCreate(
-                        goal_id=goal_id,
-                        variable=variable,
-                        band_low=band_low,
-                        band_high=band_high,
-                        strategy=(sec["body"] or None),
-                    )
+        if status != "open":
+            # Closing/creating historical closed levers via doc is not supported
+            # without an id — ignore noise sections.
+            continue
+        if not open_lever:
+            continue
+        if not goal_id:
+            raise ValueError("goal_id_required")
+        if open_ids:
+            raise RuntimeError("one_open_lever")
+        created = await _maybe_await(
+            open_lever(
+                ExperimentCreate(
+                    goal_id=goal_id,
+                    variable=variable,
+                    band_low=band_low,
+                    band_high=band_high,
+                    strategy=(sec["body"] or None) or None,
                 )
             )
-            cid = _dump(created)["id"]
-            seen_ids.add(cid)
-            open_ids.add(cid)
+        )
+        cid = _dump(created)["id"]
+        seen_ids.add(cid)
+        open_ids.add(cid)
     items = await _maybe_await(list_items())
     return render_project_doc(project_id=project_id, kind=kind, items=items)
 

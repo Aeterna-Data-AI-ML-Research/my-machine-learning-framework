@@ -1,6 +1,6 @@
 # mymlfw documentation
 
-Version 0.4.0. These pages follow the [Diátaxis](https://diataxis.fr/) split: a tutorial to learn the loop, how-to guides for one task, reference for lookup, and explanation for why the pieces are separated.
+Version 0.5.0. These pages follow the [Diátaxis](https://diataxis.fr/) split: a tutorial to learn the loop, how-to guides for one task, reference for lookup, and explanation for why the pieces are separated.
 
 | If you are | Start here |
 | --- | --- |

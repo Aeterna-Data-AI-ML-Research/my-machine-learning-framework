@@ -167,7 +167,7 @@
       fetch(API + "/v1/events", {
         headers: {
           Authorization: "Bearer " + state.token,
-          "X-Mymlfw-Client-Version": "0.4.0",
+          "X-Mymlfw-Client-Version": "0.5.0",
           Accept: "text/event-stream",
         },
       })
@@ -194,7 +194,7 @@
 
   async function api(path, opts = {}) {
     const headers = Object.assign(
-      { "Content-Type": "application/json", "X-Mymlfw-Client-Version": "0.4.0" },
+      { "Content-Type": "application/json", "X-Mymlfw-Client-Version": "0.5.0" },
       opts.headers || {}
     );
     if (state.token) headers.Authorization = "Bearer " + state.token;
@@ -1794,6 +1794,8 @@ ${modeNav(project)}
   </div>
   <p class="mb-6 flex flex-wrap gap-4">
     <button type="button" class="studio-link" id="open-lever">[ open lever ]</button>
+    <button type="button" class="studio-link" id="goto-levers">[ Levers doc ]</button>
+    <button type="button" class="studio-link" id="goto-dead-ends">[ Dead ends doc ]</button>
     <button type="button" class="studio-link" id="record-progress">[ record progress ]</button>
     ${project && project.kind === "kaggle" ? `<button type="button" class="studio-link" id="goto-kaggle">[ open Kaggle ]</button>` : ""}
     ${openLever ? `<button type="button" class="studio-link" id="close-lever" data-id="${escText(openLever.id)}">[ close open lever ]</button>` : ""}
@@ -3047,6 +3049,22 @@ ${modeNav(project)}
         setRoute("studio/" + pid() + "/strategies");
       };
     }
+    const gotoLevers = document.getElementById("goto-levers");
+    if (gotoLevers) {
+      gotoLevers.onclick = () => {
+        state.mode = "LEVERS";
+        state.modeDataFor = null;
+        setRoute("studio/" + pid() + "/levers");
+      };
+    }
+    const gotoDeadEnds = document.getElementById("goto-dead-ends");
+    if (gotoDeadEnds) {
+      gotoDeadEnds.onclick = () => {
+        state.mode = "DEAD_ENDS";
+        state.modeDataFor = null;
+        setRoute("studio/" + pid() + "/dead-ends");
+      };
+    }
     const syncGit = document.getElementById("sync-git");
     if (syncGit) {
       syncGit.onclick = async () => {
@@ -3614,8 +3632,9 @@ ${modeNav(project)}
     const labOpen = document.getElementById("lab-open-lever");
     if (labOpen) {
       labOpen.onclick = () => {
-        state.mode = "BRAIN";
-        setRoute("studio/" + pid() + "/brain");
+        state.mode = "LEVERS";
+        state.modeDataFor = null;
+        setRoute("studio/" + pid() + "/levers");
       };
     }
     const apStart = document.getElementById("ap-start");

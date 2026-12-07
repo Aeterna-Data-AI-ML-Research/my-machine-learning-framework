@@ -160,6 +160,83 @@ def test_render_helpers_empty() -> None:
 
 
 @pytest.mark.asyncio
+async def test_stale_id_updates_by_variable_not_duplicate() -> None:
+    store = CampaignBrainStore()
+    summary = _project(store, "Stale Id")
+    pid = summary.id
+    store.add_dead_end(
+        "org_test",
+        pid,
+        DeadEndCreate(variable="soft_proxy", lesson="first lesson"),
+    )
+    items = store.list_dead_ends("org_test", pid)
+    md = render_project_doc(
+        project_id=pid, kind=ProjectDocKind.dead_ends, items=items
+    ).markdown
+    md = md.replace(items[0].id, "ded_bogus_stale_id")
+    md = md.replace("first lesson", "updated lesson mentions status: soft carefully")
+    await sync_project_doc(
+        kind=ProjectDocKind.dead_ends,
+        project_id=pid,
+        workspace_id="org_test",
+        body=ProjectDocPut(markdown=md),
+        list_items=lambda: store.list_dead_ends("org_test", pid),
+        create_dead_end=lambda b: store.add_dead_end("org_test", pid, b),
+        update_dead_end=lambda i, b: store.update_dead_end("org_test", pid, i, b),
+        delete_dead_end=lambda i: store.delete_dead_end("org_test", pid, i),
+    )
+    rows = store.list_dead_ends("org_test", pid)
+    assert len(rows) == 1
+    assert rows[0].id == items[0].id
+    assert "updated lesson" in rows[0].lesson
+    assert "status: soft" in rows[0].lesson
+
+
+@pytest.mark.asyncio
+async def test_refuse_prune_empty_document() -> None:
+    store = CampaignBrainStore()
+    summary = _project(store, "Prune Guard")
+    pid = summary.id
+    store.add_dead_end(
+        "org_test",
+        pid,
+        DeadEndCreate(variable="keep_me", lesson="do not wipe"),
+    )
+    with pytest.raises(ValueError, match="refuse_prune_empty_document"):
+        await sync_project_doc(
+            kind=ProjectDocKind.dead_ends,
+            project_id=pid,
+            workspace_id="org_test",
+            body=ProjectDocPut(markdown="# Dead ends\n\n", prune_missing=True),
+            list_items=lambda: store.list_dead_ends("org_test", pid),
+            create_dead_end=lambda b: store.add_dead_end("org_test", pid, b),
+            update_dead_end=lambda i, b: store.update_dead_end("org_test", pid, i, b),
+            delete_dead_end=lambda i: store.delete_dead_end("org_test", pid, i),
+        )
+    assert len(store.list_dead_ends("org_test", pid)) == 1
+
+
+@pytest.mark.asyncio
+async def test_lever_open_requires_goal() -> None:
+    store = CampaignBrainStore()
+    summary = _project(store, "Lever Goal")
+    pid = summary.id
+    with pytest.raises(ValueError, match="goal_id_required"):
+        await sync_project_doc(
+            kind=ProjectDocKind.levers,
+            project_id=pid,
+            workspace_id="org_test",
+            body=ProjectDocPut(
+                markdown="# Levers\n\n## probe_x\nstatus: open\nband_low: 0\nband_high: 0.1\n\n"
+            ),
+            list_items=lambda: store.list_levers("org_test", pid),
+            open_lever=lambda b: store.open_lever("org_test", pid, b),
+            close_lever=lambda i, b: store.close_lever("org_test", pid, i, b),
+            default_goal_id=None,
+        )
+
+
+@pytest.mark.asyncio
 async def test_project_docs_http_api() -> None:
     from httpx import ASGITransport, AsyncClient
 
@@ -174,12 +251,12 @@ async def test_project_docs_http_api() -> None:
         login = await client.post(
             "/v1/auth/login",
             json={"email": "owner@localhost", "password": "devpassword"},
-            headers={"X-Mymlfw-Client-Version": "0.4.0"},
+            headers={"X-Mymlfw-Client-Version": "0.5.0"},
         )
         token = login.json()["access_token"]
         headers = {
             "Authorization": f"Bearer {token}",
-            "X-Mymlfw-Client-Version": "0.4.0",
+            "X-Mymlfw-Client-Version": "0.5.0",
         }
         created = await client.post(
             "/v1/projects",
