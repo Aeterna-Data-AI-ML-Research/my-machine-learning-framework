@@ -25,6 +25,7 @@ from mymlfw.saas.schemas import (
     DeadEndCreate,
     DeadEndResponse,
     DeadEndStatus,
+    DeadEndUpdate,
     ExperimentCreate,
     ExperimentResponse,
     ExperimentStatus,
@@ -433,6 +434,17 @@ def build_dead_end_doc(
         "updated_at": now,
         "deleted_at": None,
     }
+
+
+def apply_dead_end_update(doc: dict[str, Any], body: DeadEndUpdate) -> None:
+    now = _utcnow()
+    if body.variable is not None:
+        doc["variable"] = body.variable.strip()
+    if body.lesson is not None:
+        doc["lesson"] = body.lesson.strip()
+    if body.status is not None:
+        doc["status"] = body.status.value
+    doc["updated_at"] = now
 
 
 def build_progress_doc(

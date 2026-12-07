@@ -106,7 +106,7 @@ Example agent narrative → MCP calls:
 | CASMI ranked ship | `dual_canary(panel, hubs, ranked.csv)` → SHIP only if both ΔMRR≥0 and R1 L=0; else FAIL |
 | Vault / REPORT laws | `ingest_vault_brain(project_id, contest_dir, idempotency_key)` once per bind; `append_vault_law` for new laws |
 | Kernel GPU wave | `kaggle_submit_lifecycle` — refuse when IS_RERUN/FAST_COMMIT/enable_gpu=False |
-| Validation / Handbook roadmap stages | `list_roadmap` → `add_roadmap_strategy(title, plan, priority, idempotency_key)` per stage; mark done with `update_roadmap_strategy(..., status="executed", result=…, result_metric=…)` |
+| Validation / Handbook roadmap stages | `list_roadmap` → `add_roadmap_strategy(title, plan, priority, idempotency_key)` per stage; mark done with `update_roadmap_strategy(..., status="executed", result=…, result_metric=…)`. Humans can edit the same rows as the Strategies document in Studio ([Edit campaign documents](edit-campaign-documents.md)). |
 
 ## Licenses and submit gates
 

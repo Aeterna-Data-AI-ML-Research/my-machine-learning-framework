@@ -58,7 +58,9 @@ MYMLFW_WORK=$PWD MYMLFW_UID="$(id -u)" MYMLFW_GID="$(id -g)" \
 
 ### New project (DS playbook wizard)
 
-In Studio home click **New project**. The wizard locks venue (Kaggle vs commercial), data modality, leak-free CV, and a fast baseline, then seeds Roadmap Stages 1–5 (EDA → CV → baseline → features → path split). Details: [Start a Studio project with the DS playbook wizard](studio-new-project-wizard.md).
+In Studio home click **New project**. The wizard locks venue (Kaggle vs commercial), data modality, leak-free CV, and a fast baseline, then seeds **Strategies** Stages 1–5 (EDA → CV → baseline → features → path split). Details: [Start a Studio project with the DS playbook wizard](studio-new-project-wizard.md).
+
+Per project, edit **Dead ends**, **Strategies**, and **Levers** as markdown documents (or cards) under those tabs — [Edit campaign documents](edit-campaign-documents.md).
 
 Stop with `make down`. In Docker Desktop → Containers, expand the **mymlfw** project group.
 

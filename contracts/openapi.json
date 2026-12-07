@@ -1990,6 +1990,50 @@
         "title": "DeadEndStatus",
         "type": "string"
       },
+      "DeadEndUpdate": {
+        "additionalProperties": false,
+        "description": "Partial dead-end update for Studio document / card editors.",
+        "properties": {
+          "lesson": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeadEndStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variable": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variable"
+          }
+        },
+        "title": "DeadEndUpdate",
+        "type": "object"
+      },
       "EnsembleCandidatePayload": {
         "additionalProperties": false,
         "description": "Inline OOF vector for sandbox optimize (float32 on the server).",
@@ -2900,6 +2944,11 @@
           "cloud_runners": {
             "default": false,
             "title": "Cloud Runners",
+            "type": "boolean"
+          },
+          "contest_enforcer": {
+            "default": true,
+            "title": "Contest Enforcer",
             "type": "boolean"
           },
           "git_sync": {
@@ -3943,6 +3992,17 @@
             ],
             "title": "Cloud Runners"
           },
+          "contest_enforcer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contest Enforcer"
+          },
           "git_sync": {
             "anyOf": [
               {
@@ -4522,6 +4582,87 @@
           "goals"
         ],
         "title": "ProjectCreate",
+        "type": "object"
+      },
+      "ProjectDocKind": {
+        "description": "Editable campaign documents surfaced in Studio per project.",
+        "enum": [
+          "dead_ends",
+          "strategies",
+          "levers"
+        ],
+        "title": "ProjectDocKind",
+        "type": "string"
+      },
+      "ProjectDocPut": {
+        "additionalProperties": false,
+        "description": "Replace/sync a campaign document from Studio markdown editor.",
+        "properties": {
+          "markdown": {
+            "maxLength": 200000,
+            "minLength": 0,
+            "title": "Markdown",
+            "type": "string"
+          },
+          "prune_missing": {
+            "default": false,
+            "title": "Prune Missing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "title": "ProjectDocPut",
+        "type": "object"
+      },
+      "ProjectDocResponse": {
+        "additionalProperties": false,
+        "description": "Markdown document view of structured campaign rows (dead ends / strategies / levers).",
+        "properties": {
+          "item_count": {
+            "default": 0,
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProjectDocKind"
+          },
+          "markdown": {
+            "maxLength": 200000,
+            "title": "Markdown",
+            "type": "string"
+          },
+          "project_id": {
+            "maxLength": 40,
+            "minLength": 4,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "project_id",
+          "kind",
+          "title",
+          "markdown"
+        ],
+        "title": "ProjectDocResponse",
         "type": "object"
       },
       "ProjectGitInfo": {
@@ -9056,6 +9197,290 @@
           }
         },
         "summary": "Add Dead End",
+        "tags": [
+          "brain"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/dead-ends/{dead_end_id}": {
+      "delete": {
+        "operationId": "remove_dead_end_v1_projects__project_id__dead_ends__dead_end_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dead_end_id",
+            "required": true,
+            "schema": {
+              "title": "Dead End Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Remove Dead End V1 Projects  Project Id  Dead Ends  Dead End Id  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Dead End",
+        "tags": [
+          "brain"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_dead_end_v1_projects__project_id__dead_ends__dead_end_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dead_end_id",
+            "required": true,
+            "schema": {
+              "title": "Dead End Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeadEndUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeadEndResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Dead End",
+        "tags": [
+          "brain"
+        ]
+      }
+    },
+    "/v1/projects/{project_id}/docs/{kind}": {
+      "get": {
+        "operationId": "get_project_doc_v1_projects__project_id__docs__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectDocKind"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Doc",
+        "tags": [
+          "brain"
+        ]
+      },
+      "put": {
+        "operationId": "put_project_doc_v1_projects__project_id__docs__kind__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectDocKind"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectDocPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Project Doc",
         "tags": [
           "brain"
         ]

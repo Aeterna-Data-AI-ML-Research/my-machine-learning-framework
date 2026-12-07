@@ -17,7 +17,7 @@ Studio is **not** tied to ascii.rest. Do not add ascii.rest kit / Banner / termi
 1. **Readable dashboard:** Overview shows only important metrics (progress, public/CV score, rank when kaggle, open work). No metric walls.
 2. **Motion = Active State:** animate only while running/syncing/transitioning. No looping decorative motion on idle Overview.
 3. **One primary CTA** per screen; secondary actions as text/ghost controls.
-4. **Primary nav = 6 modes (hotkeys 1–6):** BRAIN / GOALS / LAB / KAGGLE / OPS / TRUST — keep Dead ends / Submissions as nested surfaces under Goals/Lab/Kaggle when needed, not a 12-tab top bar.
+4. **Primary nav = 6 modes (hotkeys 1–6):** BRAIN / GOALS / LAB / KAGGLE / OPS / TRUST — Dead ends / Strategies / Levers are first-class campaign-document tabs (markdown `GET/PUT …/docs/{kind}` + execute cards); keep other surfaces nested when possible.
 5. **Accessible contrast** on the dark Studio theme; prefer CSS variables mapped through Tailwind theme tokens.
 
 ## DO

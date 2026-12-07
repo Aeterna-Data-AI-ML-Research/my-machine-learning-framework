@@ -41,8 +41,10 @@ Durability (when URIs set): project data via Mongo `ProjectScopedDB`; Idempotenc
 | Dashboard panels (typed; empty OK) | Overview table | `GET /v1/projects/{id}/dashboard` | BRAIN panels | ok |
 | Assign next mission | Primary CTA | `POST /v1/projects/{id}/advise` | Assign next mission | ok |
 | Record progress | Secondary | `GET/POST …/progress` | [ record progress ] | ok |
-| Dead ends | Panel + list | `GET/POST …/dead-ends` | Dead ends panel | ok |
-| Open / close lever | Secondary | `GET/POST …/levers`, `…/close` | [ open lever ] | ok |
+| Dead ends | Panel + document | `GET/POST/PATCH/DELETE …/dead-ends`, `GET/PUT …/docs/dead_ends` | Dead ends tab + markdown editor | ok |
+| Strategies | Strategies tab | `GET/POST/PATCH/DELETE …/roadmap`, `GET/PUT …/docs/strategies` | Strategies tab + execute | ok |
+| Levers document | Levers tab | `GET/POST …/levers`, `…/close`, `GET/PUT …/docs/levers` | Levers tab + markdown editor | ok |
+| Open / close lever | Secondary | `GET/POST …/levers`, `…/close` | Overview [ open lever ] | ok |
 | Missions list | Status | `GET …/missions` | Missions panel | ok |
 | Sync git (plan) | Secondary | `POST …/git/plan` | [ sync git ] → OPS | ok |
 | Open Kaggle | Secondary | (mode switch) | [ open Kaggle ] | ok |
@@ -55,7 +57,8 @@ DashboardResponse panels: `goals`, `scores`, `levers`, `ensemble`, `compute`, `p
 | --- | --- | --- | --- | --- |
 | Goals CRUD | Goals mode | `GET/POST …/goals`, `PATCH …/goals/{id}` | GOALS mode | ok |
 | Sources CRUD | Sources tab | `GET/POST …/sources`, `PATCH/DELETE …/sources/{id}` | SOURCES mode | ok |
-| Roadmap strategies | Roadmap tab | `GET/POST …/roadmap`, `PATCH/DELETE …/roadmap/{id}` | ROADMAP mode | ok |
+| Roadmap / Strategies | Strategies tab | `GET/POST …/roadmap`, `PATCH/DELETE …/roadmap/{id}`, `GET/PUT …/docs/strategies` | Strategies mode | ok |
+| Campaign documents | Dead ends / Strategies / Levers | `GET/PUT …/docs/{dead_ends\|strategies\|levers}` | Edit document on each tab | ok |
 | Project git link | Git tab | `GET/PUT/DELETE …/git`, `POST …/git/refresh` | GIT mode | ok |
 | MCP gap reports | Ops | `GET/POST /v1/orgs/current/mcp-gaps` + MCP `report_mcp_gap` | Ops → MCP gaps | ok |
 | Folds / ADV_AUC | Goals / Overview | `GET …/dashboard` (+ `ProjectSummary.folds`) | GOALS stats | ok |
@@ -65,7 +68,7 @@ DashboardResponse panels: `goals`, `scores`, `levers`, `ensemble`, `compute`, `p
 | Feature | Plan anchor | Method path | GUI | Status |
 | --- | --- | --- | --- | --- |
 | Research runs | LAB research | `POST …/research-runs` | Queue fold0 smoke | ok |
-| Levers list / close | LAB Levers | `GET …/levers`, `POST …/close` | LAB table | ok |
+| Levers list / close | Levers + LAB | `GET …/levers`, `POST …/close` | LEVERS tab (primary) + LAB table | ok |
 | Ensemble plan/optimize | LAB Ensemble | `POST …/ensemble` | Optimize / plan | ok |
 | Night-Shift start/pause/resume/digest/halt | Autopilot | `…/autopilot/*` | LAB night controls | ok |
 

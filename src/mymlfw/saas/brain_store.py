@@ -386,7 +386,11 @@ class CampaignBrainStore:
 
         if self.get_project(org_id, project_id) is None:
             return []
-        return [dead_end_from_doc(d) for d in self.dead_ends.get(project_id, [])]
+        return [
+            dead_end_from_doc(d)
+            for d in self.dead_ends.get(project_id, [])
+            if d.get("deleted_at") is None
+        ]
 
     def add_dead_end(self, org_id: str, project_id: str, body: Any) -> Any:
         from mymlfw.saas.studio import build_dead_end_doc, dead_end_from_doc
@@ -402,6 +406,32 @@ class CampaignBrainStore:
         )
         self.dead_ends.setdefault(project_id, []).append(doc)
         return dead_end_from_doc(doc)
+
+    def update_dead_end(
+        self, org_id: str, project_id: str, dead_end_id: str, body: Any
+    ) -> Any:
+        from mymlfw.saas.studio import apply_dead_end_update, dead_end_from_doc
+
+        if self.get_project(org_id, project_id) is None:
+            raise KeyError("project_not_found")
+        for doc in self.dead_ends.get(project_id, []):
+            if (doc.get("_id") or doc.get("id")) == dead_end_id and doc.get(
+                "deleted_at"
+            ) is None:
+                apply_dead_end_update(doc, body)
+                return dead_end_from_doc(doc)
+        raise KeyError("dead_end_not_found")
+
+    def delete_dead_end(self, org_id: str, project_id: str, dead_end_id: str) -> bool:
+        if self.get_project(org_id, project_id) is None:
+            raise KeyError("project_not_found")
+        for doc in self.dead_ends.get(project_id, []):
+            if (doc.get("_id") or doc.get("id")) == dead_end_id and doc.get(
+                "deleted_at"
+            ) is None:
+                doc["deleted_at"] = _utcnow()
+                return True
+        raise KeyError("dead_end_not_found")
 
     def list_sources(self, org_id: str, project_id: str) -> list[Any]:
         from mymlfw.saas.studio import source_from_doc

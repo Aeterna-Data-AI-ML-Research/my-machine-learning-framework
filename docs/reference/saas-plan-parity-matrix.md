@@ -59,8 +59,10 @@ Canonical human lock: [`saas-api.md`](saas-api.md). Source of features: Campaign
 | Publish redacted share | TRUST / Overview share | `POST /v1/projects/{id}/share` | TRUST Share | ok |
 | Public snapshot read | `/p/{org}/{slug}` | `GET /v1/public/{org_slug}/{slug}` | public page | api |
 | Progress notes add/list | Daily progress | `GET/POST …/progress` | BRAIN [ record progress ] | ok |
-| Dead ends list / add | Dead ends panel | `GET/POST …/dead-ends` | DEAD_ENDS mode + BRAIN panel | ok |
-| Open / close lever (human) | Overview secondary | `GET/POST …/levers`, `POST …/levers/{id}/close` | BRAIN / LAB | ok |
+| Dead ends list / add / edit | Dead ends panel + document | `GET/POST/PATCH/DELETE …/dead-ends`, `GET/PUT …/docs/dead_ends` | DEAD_ENDS mode (cards + markdown editor) | ok |
+| Strategies document / execute | Strategies (roadmap) | `GET/POST/PATCH …/roadmap`, `GET/PUT …/docs/strategies` | Strategies mode (cards + markdown + Start/Done) | ok |
+| Levers document / open / close | Levers tab | `GET/POST …/levers`, `POST …/levers/{id}/close`, `GET/PUT …/docs/levers` | LEVERS mode (cards + markdown editor) | ok |
+| Open / close lever (overview) | Overview secondary | `GET/POST …/levers`, `POST …/levers/{id}/close` | BRAIN / LAB | ok |
 | Missions list | Overview | `GET …/missions` | Missions panel | ok |
 | Members list | TRUST | `GET …/members` | TRUST Members | ok |
 | SSE live train strip | Header strip | `GET /v1/events` | train strip | ok |
@@ -81,7 +83,7 @@ Canonical human lock: [`saas-api.md`](saas-api.md). Source of features: Campaign
 | OOF pending → confirm | LAB / BYOC | `POST …/oof-artifacts`, `…/confirm`, `GET …`, `POST …/log-oof` | — | api |
 | Ensemble optimize / promote | LAB Ensemble | `POST …/ensemble`, `POST …/ensemble/promote` | LAB Ensemble | ok |
 | Autopilot start/status/pause/resume/digest/halt | Night-Shift | `POST/GET …/autopilot/*` | LAB Night controls | ok |
-| Lever list / open / close (human) | LAB Levers | `GET/POST …/levers`, `POST …/close` | LAB + BRAIN | ok |
+| Lever list / open / close (human) | Levers + LAB | `GET/POST …/levers`, `POST …/close`, `GET/PUT …/docs/levers` | LEVERS tab + LAB + BRAIN | ok |
 
 ## KAGGLE (kaggle projects only; hidden if standalone)
 

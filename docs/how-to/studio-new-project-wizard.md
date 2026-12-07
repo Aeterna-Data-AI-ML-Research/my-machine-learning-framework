@@ -24,7 +24,7 @@ How-to (mymlfw 0.4.0). Create a Campaign SaaS project so the first roadmap is ED
 | **Baseline** | LightGBM / Logistic / XGB / CatBoost + goal threshold | 15–60s CPU baseline and importance leak alarm — not a neural net. |
 | **Strategies** | Modality ladder + optional paradigm shifts | Same catalog as `python -m mymlfw playbook` / `GET /v1/playbook/catalog`; tick shifts that may apply later. |
 | **Links** | Kaggle slug (required if Kaggle) · optional git | Tokens stay in Settings / Kaggle — not in the project name. |
-| **Create** | Review + optional roadmap seed | Writes the project, then seeds playbook artifacts. |
+| **Create** | Review + optional Strategies seed | Writes the project, then seeds playbook Stages on the Strategies tab (editable document). |
 
 The sticky **Expert coach** panel restates the rule for the current step.
 

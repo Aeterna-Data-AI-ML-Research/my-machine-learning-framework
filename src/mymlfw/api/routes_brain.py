@@ -17,6 +17,7 @@ from mymlfw.saas.schemas import (
     DeadEndCreate,
     DeadEndListResponse,
     DeadEndResponse,
+    DeadEndUpdate,
     ExperimentCreate,
     ExperimentResponse,
     LeverCloseRequest,
@@ -28,6 +29,9 @@ from mymlfw.saas.schemas import (
     ProgressNoteResponse,
     ProjectArchiveResponse,
     ProjectCreate,
+    ProjectDocKind,
+    ProjectDocPut,
+    ProjectDocResponse,
     ProjectGitLinkRequest,
     ProjectGitResponse,
     ProjectGoalCreate,
@@ -436,6 +440,250 @@ async def add_dead_end(
         return BRAIN_STORE.add_dead_end(org.id, project_id, body)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="project_not_found") from exc
+
+
+@router.patch(
+    "/v1/projects/{project_id}/dead-ends/{dead_end_id}",
+    response_model=DeadEndResponse,
+)
+async def patch_dead_end(
+    project_id: str,
+    dead_end_id: str,
+    body: DeadEndUpdate,
+    request: Request,
+    principal: Annotated[dict[str, Any], Depends(get_current_principal)],
+) -> DeadEndResponse:
+    org = _org(principal)
+    mongo = _mongo(request)
+    try:
+        if mongo is not None:
+            from mymlfw.saas.db import project_data
+
+            return await project_data.update_dead_end(
+                mongo,
+                workspace_id=org.id,
+                project_id=project_id,
+                dead_end_id=dead_end_id,
+                body=body,
+            )
+        return BRAIN_STORE.update_dead_end(org.id, project_id, dead_end_id, body)
+    except KeyError as exc:
+        detail = str(exc) if str(exc) else "dead_end_not_found"
+        raise HTTPException(status_code=404, detail=detail) from exc
+
+
+@router.delete("/v1/projects/{project_id}/dead-ends/{dead_end_id}")
+async def remove_dead_end(
+    project_id: str,
+    dead_end_id: str,
+    request: Request,
+    principal: Annotated[dict[str, Any], Depends(get_current_principal)],
+) -> dict[str, Any]:
+    org = _org(principal)
+    mongo = _mongo(request)
+    try:
+        if mongo is not None:
+            from mymlfw.saas.db import project_data
+
+            await project_data.delete_dead_end(
+                mongo,
+                workspace_id=org.id,
+                project_id=project_id,
+                dead_end_id=dead_end_id,
+            )
+        else:
+            BRAIN_STORE.delete_dead_end(org.id, project_id, dead_end_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="dead_end_not_found") from exc
+    return {"deleted": True, "dead_end_id": dead_end_id}
+
+
+@router.get(
+    "/v1/projects/{project_id}/docs/{kind}",
+    response_model=ProjectDocResponse,
+)
+async def get_project_doc(
+    project_id: str,
+    kind: ProjectDocKind,
+    request: Request,
+    principal: Annotated[dict[str, Any], Depends(get_current_principal)],
+) -> ProjectDocResponse:
+    org = _org(principal)
+    mongo = _mongo(request)
+    from mymlfw.saas.project_docs import render_project_doc
+
+    try:
+        items = await _list_doc_items(mongo, org.id, project_id, kind)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="project_not_found") from exc
+    return render_project_doc(project_id=project_id, kind=kind, items=items)
+
+
+@router.put(
+    "/v1/projects/{project_id}/docs/{kind}",
+    response_model=ProjectDocResponse,
+)
+async def put_project_doc(
+    project_id: str,
+    kind: ProjectDocKind,
+    body: ProjectDocPut,
+    request: Request,
+    principal: Annotated[dict[str, Any], Depends(get_current_principal)],
+) -> ProjectDocResponse:
+    org = _org(principal)
+    mongo = _mongo(request)
+    try:
+        return await _sync_doc(mongo, org.id, project_id, kind, body)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc) or "not_found") from exc
+    except RuntimeError as exc:
+        if str(exc) == "one_open_lever":
+            raise HTTPException(status_code=409, detail="one_open_lever") from exc
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+async def _list_doc_items(
+    mongo: Any, workspace_id: str, project_id: str, kind: ProjectDocKind
+) -> list[Any]:
+    if mongo is not None:
+        from mymlfw.saas.db import project_data
+
+        if kind == ProjectDocKind.dead_ends:
+            return await project_data.list_dead_ends(mongo, workspace_id, project_id)
+        if kind == ProjectDocKind.strategies:
+            return await project_data.list_roadmap_strategies(
+                mongo, workspace_id, project_id
+            )
+        return await project_data.list_levers(mongo, workspace_id, project_id)
+    if BRAIN_STORE.get_project(workspace_id, project_id) is None:
+        raise KeyError("project_not_found")
+    if kind == ProjectDocKind.dead_ends:
+        return BRAIN_STORE.list_dead_ends(workspace_id, project_id)
+    if kind == ProjectDocKind.strategies:
+        return BRAIN_STORE.list_roadmap_strategies(workspace_id, project_id)
+    return BRAIN_STORE.list_levers(workspace_id, project_id)
+
+
+async def _primary_goal_id(
+    mongo: Any, workspace_id: str, project_id: str
+) -> str | None:
+    if mongo is not None:
+        from mymlfw.saas.db import project_data
+
+        goals = await project_data.list_goals(mongo, workspace_id, project_id)
+    else:
+        goals = BRAIN_STORE.list_goals(workspace_id, project_id)
+    if not goals:
+        return None
+    rows = [
+        g.model_dump(mode="json") if hasattr(g, "model_dump") else dict(g)
+        for g in goals
+    ]
+    rows.sort(key=lambda g: int(g.get("priority") or 100))
+    return str(rows[0].get("id") or "") or None
+
+
+async def _sync_doc(
+    mongo: Any,
+    workspace_id: str,
+    project_id: str,
+    kind: ProjectDocKind,
+    body: ProjectDocPut,
+) -> ProjectDocResponse:
+    from mymlfw.saas.project_docs import sync_project_doc
+
+    if mongo is not None:
+        from mymlfw.saas.db import project_data
+
+        async def list_items():
+            return await _list_doc_items(mongo, workspace_id, project_id, kind)
+
+        return await sync_project_doc(
+            kind=kind,
+            project_id=project_id,
+            workspace_id=workspace_id,
+            body=body,
+            list_items=list_items,
+            create_dead_end=lambda b: project_data.add_dead_end(
+                mongo, workspace_id=workspace_id, project_id=project_id, body=b
+            ),
+            update_dead_end=lambda i, b: project_data.update_dead_end(
+                mongo,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                dead_end_id=i,
+                body=b,
+            ),
+            delete_dead_end=lambda i: project_data.delete_dead_end(
+                mongo,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                dead_end_id=i,
+            ),
+            create_strategy=lambda b: project_data.add_roadmap_strategy(
+                mongo, workspace_id=workspace_id, project_id=project_id, body=b
+            ),
+            update_strategy=lambda i, b: project_data.update_roadmap_strategy(
+                mongo,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                strategy_id=i,
+                body=b,
+            ),
+            delete_strategy=lambda i: project_data.delete_roadmap_strategy(
+                mongo,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                strategy_id=i,
+            ),
+            open_lever=lambda b: project_data.open_lever(
+                mongo, workspace_id=workspace_id, project_id=project_id, body=b
+            ),
+            close_lever=lambda i, b: project_data.close_lever(
+                mongo,
+                workspace_id=workspace_id,
+                project_id=project_id,
+                experiment_id=i,
+                body=b,
+            ),
+            default_goal_id=await _primary_goal_id(mongo, workspace_id, project_id),
+        )
+
+    async def list_items_mem():
+        return await _list_doc_items(None, workspace_id, project_id, kind)
+
+    return await sync_project_doc(
+        kind=kind,
+        project_id=project_id,
+        workspace_id=workspace_id,
+        body=body,
+        list_items=list_items_mem,
+        create_dead_end=lambda b: BRAIN_STORE.add_dead_end(
+            workspace_id, project_id, b
+        ),
+        update_dead_end=lambda i, b: BRAIN_STORE.update_dead_end(
+            workspace_id, project_id, i, b
+        ),
+        delete_dead_end=lambda i: BRAIN_STORE.delete_dead_end(
+            workspace_id, project_id, i
+        ),
+        create_strategy=lambda b: BRAIN_STORE.add_roadmap_strategy(
+            workspace_id, project_id, b
+        ),
+        update_strategy=lambda i, b: BRAIN_STORE.update_roadmap_strategy(
+            workspace_id, project_id, i, b
+        ),
+        delete_strategy=lambda i: BRAIN_STORE.delete_roadmap_strategy(
+            workspace_id, project_id, i
+        ),
+        open_lever=lambda b: BRAIN_STORE.open_lever(workspace_id, project_id, b),
+        close_lever=lambda i, b: BRAIN_STORE.close_lever(
+            workspace_id, project_id, i, b
+        ),
+        default_goal_id=await _primary_goal_id(None, workspace_id, project_id),
+    )
 
 
 @router.get(

@@ -506,6 +506,14 @@ class DeadEndCreate(ApiModel):
     status: DeadEndStatus = DeadEndStatus.active_block
 
 
+class DeadEndUpdate(ApiModel):
+    """Partial dead-end update for Studio document / card editors."""
+
+    variable: Annotated[str, Field(min_length=1, max_length=240)] | None = None
+    lesson: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+    status: DeadEndStatus | None = None
+
+
 class DeadEndResponse(ApiModel):
     id: PrefixedId
     project_id: PrefixedId
@@ -522,6 +530,32 @@ class DeadEndResponse(ApiModel):
 
 class DeadEndListResponse(ApiModel):
     dead_ends: list[DeadEndResponse] = Field(default_factory=list)
+
+
+class ProjectDocKind(str, Enum):
+    """Editable campaign documents surfaced in Studio per project."""
+
+    dead_ends = "dead_ends"
+    strategies = "strategies"
+    levers = "levers"
+
+
+class ProjectDocResponse(ApiModel):
+    """Markdown document view of structured campaign rows (dead ends / strategies / levers)."""
+
+    project_id: PrefixedId
+    kind: ProjectDocKind
+    title: str
+    markdown: Annotated[str, Field(max_length=200_000)]
+    item_count: int = 0
+    updated_at: datetime | None = None
+
+
+class ProjectDocPut(ApiModel):
+    """Replace/sync a campaign document from Studio markdown editor."""
+
+    markdown: Annotated[str, Field(min_length=0, max_length=200_000)]
+    prune_missing: bool = False
 
 
 class ProjectSourceCreate(ApiModel):

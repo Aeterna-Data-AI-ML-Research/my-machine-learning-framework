@@ -716,6 +716,57 @@ async def add_dead_end(
     return dead_end_from_doc(doc)
 
 
+async def update_dead_end(
+    db: AsyncDatabase,
+    *,
+    workspace_id: str,
+    project_id: str,
+    dead_end_id: str,
+    body: Any,
+) -> Any:
+    from mymlfw.saas.studio import apply_dead_end_update, dead_end_from_doc
+
+    if await get_project(db, workspace_id, project_id) is None:
+        raise KeyError("project_not_found")
+    pdb = ProjectScopedDB(db, workspace_id=workspace_id, project_id=project_id)
+    doc = await pdb.dead_ends.find_one({"_id": dead_end_id})
+    if doc is None or doc.get("deleted_at") is not None:
+        raise KeyError("dead_end_not_found")
+    apply_dead_end_update(doc, body)
+    await pdb.dead_ends.update_one(
+        {"_id": dead_end_id},
+        {
+            "$set": {
+                k: v
+                for k, v in doc.items()
+                if k not in {"_id", "workspace_id", "project_id"}
+            }
+        },
+    )
+    return dead_end_from_doc(doc)
+
+
+async def delete_dead_end(
+    db: AsyncDatabase,
+    *,
+    workspace_id: str,
+    project_id: str,
+    dead_end_id: str,
+) -> bool:
+    from datetime import UTC, datetime
+
+    if await get_project(db, workspace_id, project_id) is None:
+        raise KeyError("project_not_found")
+    pdb = ProjectScopedDB(db, workspace_id=workspace_id, project_id=project_id)
+    result = await pdb.dead_ends.update_one(
+        {"_id": dead_end_id, "deleted_at": None},
+        {"$set": {"deleted_at": datetime.now(UTC)}},
+    )
+    if not result.modified_count:
+        raise KeyError("dead_end_not_found")
+    return True
+
+
 async def list_sources(
     db: AsyncDatabase, workspace_id: str, project_id: str
 ) -> list[Any]:

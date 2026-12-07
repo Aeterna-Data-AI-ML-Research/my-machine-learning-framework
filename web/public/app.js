@@ -49,6 +49,8 @@
     deadEndsList: null,
     deadEndsFilter: "all",
     leversList: null,
+    projectDocs: {},
+    docEditorOpen: {},
     missionsList: null,
     members: null,
     runners: null,
@@ -95,18 +97,33 @@
         const goals = await api("/v1/projects/" + projectId + "/goals");
         state.goalsList = goals.goals || [];
       } else if (state.mode === "DEAD_ENDS") {
-        const dead = await api("/v1/projects/" + projectId + "/dead-ends");
+        const [dead, doc] = await Promise.all([
+          api("/v1/projects/" + projectId + "/dead-ends"),
+          api("/v1/projects/" + projectId + "/docs/dead_ends"),
+        ]);
         state.deadEndsList = dead.dead_ends || [];
+        state.projectDocs.dead_ends = doc;
       } else if (state.mode === "SOURCES") {
         const sources = await api("/v1/projects/" + projectId + "/sources");
         state.sourcesList = sources.sources || [];
       } else if (state.mode === "ROADMAP") {
-        const [roadmap, dead] = await Promise.all([
+        const [roadmap, dead, doc] = await Promise.all([
           api("/v1/projects/" + projectId + "/roadmap"),
           api("/v1/projects/" + projectId + "/dead-ends"),
+          api("/v1/projects/" + projectId + "/docs/strategies"),
         ]);
         state.roadmapList = roadmap.strategies || [];
         state.deadEndsList = dead.dead_ends || [];
+        state.projectDocs.strategies = doc;
+      } else if (state.mode === "LEVERS") {
+        const [levers, goals, doc] = await Promise.all([
+          api("/v1/projects/" + projectId + "/levers"),
+          api("/v1/projects/" + projectId + "/goals"),
+          api("/v1/projects/" + projectId + "/docs/levers"),
+        ]);
+        state.leversList = levers.levers || [];
+        state.goalsList = goals.goals || [];
+        state.projectDocs.levers = doc;
       } else if (state.mode === "GIT") {
         state.gitInfo = await api("/v1/projects/" + projectId + "/git");
       } else if (state.mode === "LAB") {
@@ -1553,7 +1570,8 @@ ${loading}
   function modePath(mode) {
     if (mode === "DEAD_ENDS") return "dead-ends";
     if (mode === "SOURCES") return "sources";
-    if (mode === "ROADMAP") return "roadmap";
+    if (mode === "ROADMAP") return "strategies";
+    if (mode === "LEVERS") return "levers";
     if (mode === "GIT") return "git";
     return String(mode || "").toLowerCase();
   }
@@ -1562,20 +1580,34 @@ ${loading}
     const raw = String(seg || "brain").toLowerCase();
     if (raw === "dead-ends" || raw === "dead_ends" || raw === "deadends") return "DEAD_ENDS";
     if (raw === "sources" || raw === "source") return "SOURCES";
-    if (raw === "roadmap") return "ROADMAP";
+    if (raw === "roadmap" || raw === "strategies" || raw === "strategy") return "ROADMAP";
+    if (raw === "levers" || raw === "lever") return "LEVERS";
     if (raw === "git") return "GIT";
     return raw.toUpperCase();
   }
 
-  const STUDIO_MODES = ["BRAIN", "GOALS", "DEAD_ENDS", "SOURCES", "ROADMAP", "GIT", "LAB", "KAGGLE", "OPS", "TRUST"];
+  const STUDIO_MODES = [
+    "BRAIN",
+    "GOALS",
+    "DEAD_ENDS",
+    "ROADMAP",
+    "LEVERS",
+    "SOURCES",
+    "GIT",
+    "LAB",
+    "KAGGLE",
+    "OPS",
+    "TRUST",
+  ];
 
   function modeNav(project) {
     const modes = [
       ["BRAIN", "Overview"],
       ["GOALS", "Goals"],
       ["DEAD_ENDS", "Dead ends"],
+      ["ROADMAP", "Strategies"],
+      ["LEVERS", "Levers"],
       ["SOURCES", "Sources"],
-      ["ROADMAP", "Roadmap"],
       ["GIT", "Git"],
       ["LAB", "Lab"],
       ["KAGGLE", "Kaggle"],
@@ -1596,6 +1628,40 @@ ${loading}
 
   function panelCard(title, bodyHtml) {
     return `<section class="studio-card"><h2 class="mb-2 text-sm font-medium text-signal">${escText(title)}</h2>${bodyHtml}</section>`;
+  }
+
+  function projectDocEditor(kind, label) {
+    const doc = (state.projectDocs && state.projectDocs[kind]) || null;
+    const open = !!(state.docEditorOpen && state.docEditorOpen[kind]);
+    const md = doc && doc.markdown != null ? String(doc.markdown) : "";
+    const count = doc && doc.item_count != null ? doc.item_count : "—";
+    return `<section class="studio-card mb-6" data-doc-kind="${escText(kind)}">
+      <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-medium text-signal">${escText(label)} document</h2>
+          <p class="mt-1 text-xs text-mist-500">Read/write markdown for this project · ${escText(String(count))} items</p>
+        </div>
+        <button type="button" class="studio-ghost doc-toggle" data-doc-kind="${escText(kind)}">${
+          open ? "Hide editor" : "Edit document"
+        }</button>
+      </div>
+      ${
+        open
+          ? `<label class="studio-label" for="doc-md-${escText(kind)}">Markdown</label>
+      <textarea class="studio-input font-mono text-xs leading-relaxed" id="doc-md-${escText(kind)}" rows="18">${escText(md)}</textarea>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="studio-cta doc-save" data-doc-kind="${escText(kind)}">Save document</button>
+        <label class="inline-flex items-center gap-2 text-xs text-mist-400">
+          <input type="checkbox" class="doc-prune" data-doc-kind="${escText(kind)}" />
+          Prune missing sections
+        </label>
+      </div>
+      <p class="mt-2 text-xs text-mist-500">Keep <code class="inline-code">&lt;!-- id: … --&gt;</code> lines so Save updates existing rows. Strategies/levers can change status here or via Execute.</p>`
+          : `<pre class="max-h-48 overflow-auto rounded-lg border border-ink-700 bg-ink-950/70 p-3 font-mono text-[11px] leading-relaxed text-mist-300 whitespace-pre-wrap">${escText(
+              md || "Document not loaded yet."
+            )}</pre>`
+      }
+    </section>`;
   }
 
   function overviewValidationHtml() {
@@ -1660,7 +1726,7 @@ ${loading}
           ? `<div class="mt-4 border-t border-ink-700 pt-3"><div class="mb-1 text-[10px] uppercase tracking-[0.1em] text-mist-500">Recent missions</div><ul class="space-y-1">${recentMissions}</ul></div>`
           : ""
       }
-      <p class="mt-3"><button type="button" class="studio-link" id="goto-roadmap">[ open Roadmap ]</button></p>
+      <p class="mt-3"><button type="button" class="studio-link" id="goto-roadmap">[ open Strategies ]</button></p>
     </section>`;
   }
 
@@ -2410,10 +2476,11 @@ ${modeNav(project)}
 <section class="page">
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
-      <h1 class="text-3xl font-semibold tracking-tight text-signal">Roadmap</h1>
-      <p class="mt-1 text-sm text-mist-400">Plan → run → record. Status tabs separate the queue from done work.</p>
+      <h1 class="text-3xl font-semibold tracking-tight text-signal">Strategies</h1>
+      <p class="mt-1 text-sm text-mist-400">Plan → execute → record. Edit the Strategies document or use cards; Start / Mark executed run the queue.</p>
     </div>
   </div>
+  ${projectDocEditor("strategies", "Strategies")}
   <div class="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     ${stat("In progress", String(counts.in_progress))}
     ${stat("Planned", String(counts.planned))}
@@ -2518,6 +2585,10 @@ ${modeNav(project)}
     const lesson = String(d.lesson || "").trim();
     const short =
       lesson.length > 140 ? lesson.slice(0, 137) + "…" : lesson || "No lesson recorded";
+    const nextStatus =
+      st === "needs_reverification" ? "active_block" : "needs_reverification";
+    const nextLabel =
+      nextStatus === "needs_reverification" ? "Mark needs reverify" : "Re-activate block";
     return `<article class="studio-card border-l-4 ${accent}">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 flex-1">
@@ -2532,6 +2603,10 @@ ${modeNav(project)}
         </summary>
         <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-mist-200">${escText(lesson || "—")}</p>
       </details>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="studio-link dead-status" data-id="${escText(d.id || "")}" data-status="${escText(nextStatus)}">[ ${escText(nextLabel)} ]</button>
+        <button type="button" class="studio-link dead-delete" data-id="${escText(d.id || "")}">[ remove ]</button>
+      </div>
     </article>`;
   }
 
@@ -2575,9 +2650,10 @@ ${modeNav(project)}
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
       <h1 class="text-3xl font-semibold tracking-tight text-signal">Dead ends</h1>
-      <p class="mt-1 text-sm text-mist-400">Blocked strategies with verified lessons — do not reopen without a new plan.</p>
+      <p class="mt-1 text-sm text-mist-400">Blocked strategies with verified lessons — edit the document or cards; advise/MCP refuse matching levers.</p>
     </div>
   </div>
+  ${projectDocEditor("dead_ends", "Dead ends")}
   <div class="mb-6 grid gap-3 sm:grid-cols-3">
     ${stat("Total", String(list.length || panel.count || 0))}
     ${stat("Active blocks", String(active.length))}
@@ -2609,6 +2685,73 @@ ${modeNav(project)}
 </section>`;
   }
 
+  function leversBody(project, dash) {
+    const panel = (dash && dash.levers) || {};
+    const list = state.leversList || [];
+    const open = list.filter((L) => L.status === "open");
+    const closed = list.filter((L) => L.status !== "open");
+    const goals = state.goalsList || [];
+    const primaryGoal = goals.slice().sort((a, b) => (a.priority || 100) - (b.priority || 100))[0];
+    const cards = list
+      .map((L) => {
+        const isOpen = L.status === "open";
+        return `<article class="studio-card border-l-4 ${isOpen ? "border-l-amber-400" : "border-l-ink-600"}">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <h3 class="break-words font-mono text-sm font-semibold text-signal">${escText(L.variable || "")}</h3>
+              <p class="mt-1 text-xs text-mist-500">band ${fmtNum(L.band_low)} … ${fmtNum(L.band_high)} · goal ${escText(L.goal_id || "—")}</p>
+            </div>
+            <span class="inline-flex items-center rounded-md border border-ink-600 px-2 py-0.5 text-xs uppercase tracking-[0.08em] text-mist-300">${escText(L.status || "")}</span>
+          </div>
+          <p class="mt-2 text-sm text-mist-300">CV ${fmtNum(L.cv_mean)} · verdict ${escText(L.verdict || "—")}</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            ${
+              isOpen
+                ? `<button type="button" class="studio-link lever-close" data-id="${escText(L.id || "")}">[ close lever ]</button>`
+                : ""
+            }
+          </div>
+        </article>`;
+      })
+      .join("");
+    return `
+${modeNav(project)}
+<section class="page">
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h1 class="text-3xl font-semibold tracking-tight text-signal">Levers</h1>
+      <p class="mt-1 text-sm text-mist-400">One open lever at a time. Edit the Levers document or open/close from cards.</p>
+    </div>
+    <button type="button" class="studio-cta" id="levers-open">Open lever</button>
+  </div>
+  ${projectDocEditor("levers", "Levers")}
+  <div class="mb-6 grid gap-3 sm:grid-cols-4">
+    ${stat("Open", String(open.length || panel.open || 0))}
+    ${stat("Closed", String(closed.length || panel.closed || 0))}
+    ${stat("Kills", String(panel.kills || 0))}
+    ${stat("Promotes", String(panel.promotes || 0))}
+  </div>
+  <div class="mb-8 grid gap-3">${cards || `<p class="text-sm text-mist-500">No levers yet.</p>`}</div>
+  <dialog id="lever-dialog" class="rounded-xl border border-ink-600 bg-ink-900 p-4 text-mist-200 shadow-card backdrop:bg-zinc-900/25">
+    <form method="dialog" class="space-y-2">
+      <h2 class="mb-2 text-lg font-medium text-signal">Open lever</h2>
+      <label class="studio-label" for="lever-var">Variable</label>
+      <input class="studio-input" id="lever-var" value="probe" />
+      <label class="studio-label" for="lever-goal">Goal id</label>
+      <input class="studio-input" id="lever-goal" value="${escText((primaryGoal && primaryGoal.id) || "")}" />
+      <label class="studio-label" for="lever-low">Band low</label>
+      <input class="studio-input" id="lever-low" type="number" step="any" value="0" />
+      <label class="studio-label" for="lever-high">Band high</label>
+      <input class="studio-input" id="lever-high" type="number" step="any" value="0.05" />
+      <div class="flex gap-2 pt-2">
+        <button type="submit" class="studio-cta" id="lever-save" value="save">Open</button>
+        <button type="submit" class="studio-ghost" value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+</section>`;
+  }
+
   function labBody(project, dash) {
     const levers = (dash && dash.levers) || {};
     const flags = ((state.me || {}).org || {}).feature_flags || {};
@@ -2632,7 +2775,7 @@ ${modeNav(project)}
   <div class="page-head">
     <div>
       <h1>Lab</h1>
-      <p class="lede">Research · Levers · Ensemble · Night-Shift. Autopilot never auto-submits to Kaggle.</p>
+      <p class="lede">Research · Ensemble · Night-Shift. Levers live under the Levers tab. Autopilot never auto-submits to Kaggle.</p>
     </div>
     <button type="button" class="cta" id="ap-start">Start night shift</button>
   </div>
@@ -2901,7 +3044,7 @@ ${modeNav(project)}
       gotoRoadmap.onclick = () => {
         state.mode = "ROADMAP";
         state.roadmapFilter = "executed";
-        setRoute("studio/" + pid() + "/roadmap");
+        setRoute("studio/" + pid() + "/strategies");
       };
     }
     const syncGit = document.getElementById("sync-git");
@@ -2986,11 +3129,81 @@ ${modeNav(project)}
     }
   }
 
+  function bindDocEditorActions() {
+    document.querySelectorAll(".doc-toggle").forEach((btn) => {
+      btn.onclick = () => {
+        const kind = btn.getAttribute("data-doc-kind");
+        if (!kind) return;
+        state.docEditorOpen = state.docEditorOpen || {};
+        state.docEditorOpen[kind] = !state.docEditorOpen[kind];
+        renderProject();
+      };
+    });
+    document.querySelectorAll(".doc-save").forEach((btn) => {
+      btn.onclick = async () => {
+        const kind = btn.getAttribute("data-doc-kind");
+        if (!kind) return;
+        const ta = document.getElementById("doc-md-" + kind);
+        const pruneEl = document.querySelector('.doc-prune[data-doc-kind="' + kind + '"]');
+        const markdown = ta ? ta.value : "";
+        try {
+          const doc = await api("/v1/projects/" + pid() + "/docs/" + kind, {
+            method: "PUT",
+            body: JSON.stringify({
+              markdown,
+              prune_missing: !!(pruneEl && pruneEl.checked),
+            }),
+          });
+          state.projectDocs = state.projectDocs || {};
+          state.projectDocs[kind] = doc;
+          state.notice = (doc.title || kind) + " document saved";
+          await rerenderMode(true);
+        } catch (e) {
+          state.error = String(e.message || e);
+          renderProject();
+        }
+      };
+    });
+  }
+
   function bindDeadEndsActions() {
     document.querySelectorAll("[data-dead-filter]").forEach((el) => {
       el.onclick = () => {
         state.deadEndsFilter = el.getAttribute("data-dead-filter") || "all";
         renderProject();
+      };
+    });
+    bindDocEditorActions();
+    document.querySelectorAll(".dead-status").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute("data-id");
+        const status = btn.getAttribute("data-status");
+        if (!id || !status) return;
+        try {
+          await api("/v1/projects/" + pid() + "/dead-ends/" + id, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+          });
+          state.notice = "Dead end updated";
+          await rerenderMode(true);
+        } catch (e) {
+          state.error = String(e.message || e);
+          renderProject();
+        }
+      };
+    });
+    document.querySelectorAll(".dead-delete").forEach((btn) => {
+      btn.onclick = async () => {
+        const id = btn.getAttribute("data-id");
+        if (!id || !window.confirm("Remove this dead end?")) return;
+        try {
+          await api("/v1/projects/" + pid() + "/dead-ends/" + id, { method: "DELETE" });
+          state.notice = "Dead end removed";
+          await rerenderMode(true);
+        } catch (e) {
+          state.error = String(e.message || e);
+          renderProject();
+        }
       };
     });
     const create = document.getElementById("dead-create");
@@ -3021,6 +3234,55 @@ ${modeNav(project)}
         }
       };
     }
+  }
+
+  function bindLeversActions() {
+    bindDocEditorActions();
+    const openBtn = document.getElementById("levers-open");
+    const leverDlg = document.getElementById("lever-dialog");
+    if (openBtn && leverDlg) {
+      openBtn.onclick = () => leverDlg.showModal();
+    }
+    const save = document.getElementById("lever-save");
+    if (save) {
+      save.onclick = async (ev) => {
+        ev.preventDefault();
+        try {
+          await api("/v1/projects/" + pid() + "/levers", {
+            method: "POST",
+            body: JSON.stringify({
+              goal_id: document.getElementById("lever-goal").value.trim(),
+              variable: document.getElementById("lever-var").value.trim() || "probe",
+              band_low: Number(document.getElementById("lever-low").value || 0),
+              band_high: Number(document.getElementById("lever-high").value || 0.05),
+            }),
+          });
+          if (leverDlg) leverDlg.close();
+          state.notice = "Lever opened";
+          await rerenderMode(true);
+        } catch (e) {
+          state.error = String(e.message || e);
+          renderProject();
+        }
+      };
+    }
+    document.querySelectorAll(".lever-close").forEach((el) => {
+      el.onclick = async () => {
+        const id = el.getAttribute("data-id");
+        if (!id) return;
+        try {
+          await api("/v1/projects/" + pid() + "/levers/" + id + "/close", {
+            method: "POST",
+            body: JSON.stringify({ verdict: "kill", notes: "closed from Levers tab" }),
+          });
+          state.notice = "Lever closed";
+          await rerenderMode(true);
+        } catch (e) {
+          state.error = String(e.message || e);
+          renderProject();
+        }
+      };
+    });
   }
 
   function bindGitActions() {
@@ -3082,6 +3344,7 @@ ${modeNav(project)}
   }
 
   function bindRoadmapActions() {
+    bindDocEditorActions();
     document.querySelectorAll("[data-roadmap-filter]").forEach((el) => {
       el.onclick = () => {
         state.roadmapFilter = el.getAttribute("data-roadmap-filter") || "all";
@@ -3736,6 +3999,7 @@ ${modeNav(project)}
     else if (mode === "DEAD_ENDS") body = deadEndsBody(project, dash);
     else if (mode === "SOURCES") body = sourcesBody(project);
     else if (mode === "ROADMAP") body = roadmapBody(project);
+    else if (mode === "LEVERS") body = leversBody(project, dash);
     else if (mode === "GIT") body = gitBody(project);
     else if (mode === "LAB") body = labBody(project, dash);
     else if (mode === "KAGGLE") body = kaggleBody(project);
@@ -3759,6 +4023,7 @@ ${modeNav(project)}
       if (mode === "DEAD_ENDS") bindDeadEndsActions();
       if (mode === "SOURCES") bindSourcesActions();
       if (mode === "ROADMAP") bindRoadmapActions();
+      if (mode === "LEVERS") bindLeversActions();
       if (mode === "GIT") bindGitActions();
       if (mode === "LAB") bindLabActions();
       if (mode === "KAGGLE") bindKaggleActions();
