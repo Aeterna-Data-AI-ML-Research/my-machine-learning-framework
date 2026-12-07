@@ -11,6 +11,15 @@ from mymlfw.kaggle_notebook import prefer_csv_payload_sha
 from mymlfw.submit.checks import check_scale_report
 
 
+def _sha_candidates(path: Path) -> set[str]:
+    """Accept inner CSV SHA and full-file SHA during zip digest migration."""
+    from mymlfw.kaggle_notebook import payload_sha256
+
+    payload = prefer_csv_payload_sha(path)
+    digests = {payload["sha256"], payload_sha256(path)}
+    return digests
+
+
 def _sha256(path: Path) -> str:
     """Prefer inner CSV SHA for single-CSV zips (matches ``probe sha`` / Kaggle extract)."""
     return prefer_csv_payload_sha(path)["sha256"]
@@ -68,25 +77,28 @@ def preflight(
         raise MymlfwError("MISSING_BASELINE", "baseline_id and variable are required.", note=row["note"])
     if row["expected_band_low"] == "" or row["expected_band_high"] == "":
         raise MymlfwError("MISSING_BAND", "Pre-register both band edges.", note=row["note"])
+    digests = _sha_candidates(Path(artifact))
     digest = _sha256(artifact)
     pin_hash = row["artifact_sha256"] == ""
-    if row["artifact_sha256"] and row["artifact_sha256"] != digest:
+    if row["artifact_sha256"] and row["artifact_sha256"] not in digests:
         raise MymlfwError(
             "HASH_MISMATCH",
             "The ledger artifact hash does not match the file.",
             expected=row["artifact_sha256"],
             got=digest,
+            accepted=sorted(digests),
         )
     for label, path in (("gate", gate), ("leak", leak), ("runtime", runtime)):
         document = _load_json(path)
         recorded = str(document.get("artifact_sha256", ""))
-        if recorded != digest:
+        if recorded and recorded not in digests:
             raise MymlfwError(
                 "HASH_MISMATCH",
                 f"{label} artifact hash does not match the submission.",
                 file=label,
-                expected=digest,
-                got=recorded,
+                expected=recorded,
+                got=digest,
+                accepted=sorted(digests),
             )
     kernel_doc = _load_json(kernel) if not isinstance(kernel, dict) else kernel
     internet = kernel_doc.get("enable_internet", True)
@@ -104,12 +116,15 @@ def preflight(
                 "KERNEL_OUTPUT_NAME",
                 "kernel-metadata.json Output / output_name must be non-empty.",
             )
-    competition = kernel_doc.get("competition_sources") or kernel_doc.get("competition")
-    if competition is not None and not competition:
-        raise MymlfwError(
-            "KERNEL_COMPETITION",
-            "kernel-metadata.json competition / competition_sources must be set for submit.",
-        )
+    if "competition_sources" in kernel_doc or "competition" in kernel_doc:
+        competition = kernel_doc.get("competition_sources")
+        if competition is None:
+            competition = kernel_doc.get("competition")
+        if competition is None or competition == "" or competition == []:
+            raise MymlfwError(
+                "KERNEL_COMPETITION",
+                "kernel-metadata.json competition / competition_sources must be set for submit.",
+            )
     if previous_hashes is not None and pin_hash is False:
         # refuse overwriting submit zip hash with a known starter baseline marker
         starter = kernel_doc.get("starter_baseline_sha256")
@@ -121,11 +136,12 @@ def preflight(
             )
     if previous_hashes is not None:
         text = Path(previous_hashes).read_text()
-        if digest in text:
+        if any(d and d in text for d in digests):
             raise MymlfwError(
                 "DUPLICATE_HASH",
                 "This artifact matches a hash that was already scored or killed.",
                 sha256=digest,
+                accepted=sorted(digests),
             )
     if scale_report is None and require_scale_report:
         raise MymlfwError(

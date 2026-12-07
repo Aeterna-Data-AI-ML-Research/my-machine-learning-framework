@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-import json
+import csv
+import re
 import subprocess
 import time
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from mymlfw.campaign.ledger import record_public_score
+from mymlfw.campaign.ledger import load_ledger, record_public_score
 from mymlfw.errors import MymlfwError
 from mymlfw.kaggle_notebook import prefer_csv_payload_sha
+
+_SUBMIT_REF = re.compile(r"(?:Successfully submitted|Submission)\s*(?:to\s+\S+\s*)?(?:#|id[=:]?\s*)?(\d+)", re.I)
+_SCORE_KEYS = ("publicScore", "public_score", "PublicScore")
 
 
 def submit_and_wait(
@@ -33,6 +38,14 @@ def submit_and_wait(
     path = Path(file_path)
     if not path.is_file():
         raise MymlfwError("BAD_SUBMIT", "Submission file missing.", path=str(path))
+    rows = load_ledger(ledger_path)
+    if not any(str(r.get("experiment_id")) == str(experiment_id) for r in rows):
+        raise MymlfwError(
+            "UNKNOWN_EXPERIMENT",
+            "Register the probe before submit-wait.",
+            experiment_id=experiment_id,
+            ledger=str(ledger_path),
+        )
     sha = prefer_csv_payload_sha(path)
     if dry_run:
         return {
@@ -42,6 +55,7 @@ def submit_and_wait(
             "file": str(path),
             "payload_sha": sha,
             "kernel": kernel,
+            "experiment_id": experiment_id,
         }
     cmd = [
         "kaggle",
@@ -71,6 +85,8 @@ def submit_and_wait(
             stderr=(proc.stderr or "")[:500],
             stdout=(proc.stdout or "")[:500],
         )
+    submit_ref = _extract_submission_ref(proc.stdout or "", proc.stderr or "")
+    file_name = path.name
     deadline = time.monotonic() + float(timeout_seconds)
     last: dict[str, Any] = {}
     while time.monotonic() < deadline:
@@ -85,15 +101,25 @@ def submit_and_wait(
         ]
         listed = subprocess.run(list_cmd, check=False, capture_output=True, text=True)
         text = listed.stdout or ""
-        # Best-effort parse: look for a numeric public score on the newest line
-        score = _parse_newest_public_score(text)
-        last = {"raw_head": text[:400], "public_score": score}
-        if score is not None:
+        score, matched = _parse_matched_public_score(
+            text,
+            submission_ref=submit_ref,
+            file_name=file_name,
+            message=message,
+        )
+        last = {
+            "raw_head": text[:400],
+            "public_score": score,
+            "matched": matched,
+            "submission_ref": submit_ref,
+        }
+        if score is not None and matched:
             row = record_public_score(ledger_path, experiment_id, float(score))
             return {
                 "ok": True,
                 "public_score": float(score),
                 "payload_sha": sha,
+                "submission_ref": submit_ref,
                 "ledger_row": {
                     "experiment_id": row.get("experiment_id"),
                     "verdict": row.get("verdict"),
@@ -104,34 +130,67 @@ def submit_and_wait(
         time.sleep(float(poll_seconds))
     raise MymlfwError(
         "KAGGLE_SCORE_TIMEOUT",
-        "Timed out waiting for public score.",
+        "Timed out waiting for public score of the submitted file.",
         last=last,
         timeout_seconds=timeout_seconds,
     )
 
 
-def _parse_newest_public_score(csv_text: str) -> float | None:
+def _extract_submission_ref(*texts: str) -> str | None:
+    for text in texts:
+        m = _SUBMIT_REF.search(text or "")
+        if m:
+            return m.group(1)
+    return None
+
+
+def _parse_matched_public_score(
+    csv_text: str,
+    *,
+    submission_ref: str | None,
+    file_name: str,
+    message: str,
+) -> tuple[float | None, bool]:
+    """Return (score, matched) only for the submission we just sent."""
     lines = [ln for ln in (csv_text or "").splitlines() if ln.strip()]
     if len(lines) < 2:
-        return None
-    # header + rows; try json fallback
+        return None, False
     try:
-        import csv
-        from io import StringIO
-
         rows = list(csv.DictReader(StringIO(csv_text)))
-        if not rows:
-            return None
-        row = rows[0]
-        for key in ("publicScore", "public_score", "score", "PublicScore"):
-            if key in row and row[key] not in (None, "", "None"):
-                return float(row[key])
     except Exception:  # noqa: BLE001
-        pass
-    # bare float somewhere
-    for token in lines[1].replace(",", " ").split():
-        try:
-            return float(token)
-        except ValueError:
-            continue
-    return None
+        return None, False
+    if not rows:
+        return None, False
+
+    def _score_of(row: dict[str, Any]) -> float | None:
+        for key in _SCORE_KEYS:
+            if key in row and row[key] not in (None, "", "None"):
+                try:
+                    val = float(row[key])
+                except (TypeError, ValueError):
+                    return None
+                if val != val or val in (float("inf"), float("-inf")):  # NaN/Inf
+                    return None
+                return val
+        return None
+
+    def _matches(row: dict[str, Any]) -> bool:
+        blob = " ".join(str(v) for v in row.values())
+        if submission_ref and submission_ref in blob:
+            return True
+        # fileName / description / file often carry the upload name or -m message
+        for key in ("fileName", "file", "description", "fileName", "name", "message"):
+            val = str(row.get(key) or "")
+            if file_name and file_name in val:
+                return True
+            if message and message in val:
+                return True
+        return False
+
+    for row in rows:
+        if _matches(row):
+            score = _score_of(row)
+            if score is None:
+                return None, True  # matched row still pending score
+            return score, True
+    return None, False

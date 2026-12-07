@@ -64,7 +64,10 @@ async def test_dead_ends_doc_round_trip() -> None:
     assert "## _AP_KEEP1" in doc.markdown
     assert "<!-- id:" in doc.markdown
 
-    md = doc.markdown + "\n## iso_v5\nstatus: needs_reverification\n\nDo not reopen.\n"
+    md = (
+        doc.markdown
+        + "\n<!-- mymlfw:item -->\n## iso_v5\nstatus: needs_reverification\n\nDo not reopen.\n"
+    )
     out = await sync_project_doc(
         kind=ProjectDocKind.dead_ends,
         project_id=pid,

@@ -320,14 +320,14 @@ class CloudProviderService:
         self.require_flag()
         import os
 
-        enforce = (
-            not skip_local_champion_gate
-            and (
-                local_probe_record is not None
-                or os.environ.get("MYMLFW_ENFORCE_CLOUD_GATE", "").strip() in {"1", "true", "yes"}
-                or bool(os.environ.get("MYMLFW_LOCAL_PROBE_RECORD", "").strip())
-            )
-        )
+        # Default ON: block cloud launch without a local champion probe unless
+        # explicitly skipped (MYMLFW_SKIP_CLOUD_GATE / skip_local_champion_gate).
+        skip_env = os.environ.get("MYMLFW_SKIP_CLOUD_GATE", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        enforce = not skip_local_champion_gate and not skip_env
         if enforce:
             record = local_probe_record or os.environ.get("MYMLFW_LOCAL_PROBE_RECORD")
             if not record:

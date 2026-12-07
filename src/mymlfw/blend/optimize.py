@@ -55,15 +55,23 @@ def _softmax(raw: np.ndarray) -> np.ndarray:
     return exp / exp.sum()
 
 
-def optimize_weights(bundles, y_true, metric, method: str = "dirichlet_lbfgs", l2: float = 0.05) -> np.ndarray:
+def optimize_weights(
+    bundles,
+    y_true,
+    metric,
+    method: str = "dirichlet_lbfgs",
+    l2: float = 0.05,
+    pool: str = "log_linear",
+) -> np.ndarray:
     if method != "dirichlet_lbfgs":
         raise ValueError(f"unsupported method {method}")
     y_true = np.asarray(y_true)
     n_members = len(bundles)
+    pool_name = str(pool or "log_linear")
 
     def objective(raw):
         weights = _softmax(np.asarray(raw, dtype=float))
-        blended = blend(bundles, weights, pool="log_linear")
+        blended = blend(bundles, weights, pool=pool_name)
         score = float(metric(y_true, blended))
         penalty = float(l2) * float(np.sum((weights - (1.0 / n_members)) ** 2))
         return -(score - penalty)

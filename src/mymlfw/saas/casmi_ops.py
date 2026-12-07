@@ -40,11 +40,19 @@ def detect_dummy_kernel_run(text: str) -> dict[str, Any]:
     }
 
 
-def append_vault_law(vault_path, *, law_id: str, text: str) -> dict[str, Any]:
+def append_vault_law(
+    vault_path,
+    *,
+    law_id: str,
+    text: str,
+    allowed_root: str | Path | None = None,
+) -> dict[str, Any]:
     """Append a short law line to a local vault markdown file.
 
     Refuses path traversal in ``law_id`` and only writes files whose basename
     looks like a knowledge vault (``*VAULT*.md`` / ``PROPRIETARY_KNOWLEDGE_VAULT.md``).
+    When ``allowed_root`` is set, the resolved path must stay under that root
+    (blocks symlink escape).
     """
     lid = str(law_id or "").strip()
     if not lid or any(ch in lid for ch in ("/", "\\", "\0", "..")):
@@ -64,7 +72,27 @@ def append_vault_law(vault_path, *, law_id: str, text: str) -> dict[str, Any]:
             "(e.g. PROPRIETARY_KNOWLEDGE_VAULT.md).",
             path=str(path),
         )
+    if allowed_root is None:
+        raise MymlfwError(
+            "VAULT_PATH",
+            "Refuse write: project-owned vault root required "
+            "(pass contest_dir / MYMLFW_VAULT_ROOT with project_id).",
+        )
+    root = Path(allowed_root).expanduser().resolve()
+    if not path.is_absolute():
+        path = root / path
     path.parent.mkdir(parents=True, exist_ok=True)
+    resolved = path.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise MymlfwError(
+            "VAULT_PATH",
+            "Refuse write: vault_path outside project vault root.",
+            path=str(vault_path),
+            allowed_root=str(root),
+        ) from exc
+    path = resolved
     line = f"\n## {lid}\n\n{text.strip()}\n"
     if path.exists():
         existing = path.read_text(encoding="utf-8")
@@ -101,14 +129,37 @@ def parse_kernel_status_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Normalize Kaggle kernel/submit lifecycle fields for agents."""
     status = str(payload.get("status") or payload.get("kernel_status") or "")
     err = payload.get("error") or payload.get("failureMessage") or payload.get("gpu_error")
-    dummy = detect_dummy_kernel_run(json.dumps(payload))
+    enable_gpu = payload.get("enable_gpu")
+    is_rerun = payload.get("IS_RERUN") if "IS_RERUN" in payload else payload.get("is_rerun")
+    fast_commit = (
+        payload.get("FAST_COMMIT") if "FAST_COMMIT" in payload else payload.get("fast_commit")
+    )
+    # Structured flags first — json.dumps uses ": true" not "= True".
+    hits: list[str] = []
+    if enable_gpu is False:
+        hits.append(r"\benable_gpu\s*=\s*False\b")
+    if is_rerun is True:
+        hits.append(r"\bIS_RERUN\s*=\s*True\b")
+    if fast_commit is True:
+        hits.append(r"\bFAST_COMMIT\s*=\s*True\b")
+    if not hits:
+        dummy = detect_dummy_kernel_run(json.dumps(payload))
+    else:
+        dummy = {
+            "dummy_risk": True,
+            "hits": hits,
+            "suggested_fix": (
+                "Refuse GPU submit: clear IS_RERUN/FAST_COMMIT dummies and enable_gpu "
+                "before kernel-linked submit."
+            ),
+        }
     return {
         "status": status,
         "error": err,
         "dummy_run": dummy,
-        "enable_gpu": payload.get("enable_gpu"),
-        "is_rerun": payload.get("IS_RERUN") or payload.get("is_rerun"),
-        "fast_commit": payload.get("FAST_COMMIT") or payload.get("fast_commit"),
+        "enable_gpu": enable_gpu,
+        "is_rerun": is_rerun,
+        "fast_commit": fast_commit,
     }
 
 
@@ -131,17 +182,26 @@ def inspect_kernel_source(source: str) -> dict[str, Any]:
 
 
 def scrub_casmi_credits(credits: list[dict[str, Any]]) -> dict[str, Any]:
-    """Flag GNPS/NIST/SpecFold credits for commercial-track license gate."""
+    """Flag GNPS/NIST/SpecFold credits for commercial-track license gate.
+
+    Never downgrade an existing ``BLOCKED_*`` status to a weaker scrub label.
+    """
     flagged = []
     out = []
     for c in credits:
         name = str(c.get("name") or "")
         row = dict(c)
+        existing = str(row.get("status") or "")
         for needle, status in CASMI_LICENSE_SCRUB:
             if needle.lower() in name.lower():
-                row["status"] = status
-                row.setdefault("license_note", f"CASMI scrub matched {needle}")
-                flagged.append({"name": name, "status": status, "needle": needle})
+                if existing.startswith("BLOCKED_"):
+                    flagged.append(
+                        {"name": name, "status": existing, "needle": needle, "preserved": True}
+                    )
+                else:
+                    row["status"] = status
+                    row.setdefault("license_note", f"CASMI scrub matched {needle}")
+                    flagged.append({"name": name, "status": status, "needle": needle})
                 break
         out.append(row)
     return {"credits": out, "flagged": flagged, "n_flagged": len(flagged)}

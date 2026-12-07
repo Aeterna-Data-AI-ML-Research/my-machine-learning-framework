@@ -97,33 +97,49 @@
         const goals = await api("/v1/projects/" + projectId + "/goals");
         state.goalsList = goals.goals || [];
       } else if (state.mode === "DEAD_ENDS") {
-        const [dead, doc] = await Promise.all([
-          api("/v1/projects/" + projectId + "/dead-ends"),
-          api("/v1/projects/" + projectId + "/docs/dead_ends"),
-        ]);
+        const dead = await api("/v1/projects/" + projectId + "/dead-ends");
         state.deadEndsList = dead.dead_ends || [];
-        state.projectDocs.dead_ends = doc;
+        try {
+          state.projectDocs.dead_ends = await api(
+            "/v1/projects/" + projectId + "/docs/dead_ends"
+          );
+        } catch (e) {
+          state.projectDocs.dead_ends = null;
+          state.notice = "Document unavailable: " + String(e.message || e);
+        }
       } else if (state.mode === "SOURCES") {
         const sources = await api("/v1/projects/" + projectId + "/sources");
         state.sourcesList = sources.sources || [];
       } else if (state.mode === "ROADMAP") {
-        const [roadmap, dead, doc] = await Promise.all([
+        const [roadmap, dead] = await Promise.all([
           api("/v1/projects/" + projectId + "/roadmap"),
           api("/v1/projects/" + projectId + "/dead-ends"),
-          api("/v1/projects/" + projectId + "/docs/strategies"),
         ]);
         state.roadmapList = roadmap.strategies || [];
         state.deadEndsList = dead.dead_ends || [];
-        state.projectDocs.strategies = doc;
+        try {
+          state.projectDocs.strategies = await api(
+            "/v1/projects/" + projectId + "/docs/strategies"
+          );
+        } catch (e) {
+          state.projectDocs.strategies = null;
+          state.notice = "Document unavailable: " + String(e.message || e);
+        }
       } else if (state.mode === "LEVERS") {
-        const [levers, goals, doc] = await Promise.all([
+        const [levers, goals] = await Promise.all([
           api("/v1/projects/" + projectId + "/levers"),
           api("/v1/projects/" + projectId + "/goals"),
-          api("/v1/projects/" + projectId + "/docs/levers"),
         ]);
         state.leversList = levers.levers || [];
         state.goalsList = goals.goals || [];
-        state.projectDocs.levers = doc;
+        try {
+          state.projectDocs.levers = await api(
+            "/v1/projects/" + projectId + "/docs/levers"
+          );
+        } catch (e) {
+          state.projectDocs.levers = null;
+          state.notice = "Document unavailable: " + String(e.message || e);
+        }
       } else if (state.mode === "GIT") {
         state.gitInfo = await api("/v1/projects/" + projectId + "/git");
       } else if (state.mode === "LAB") {
@@ -1633,7 +1649,13 @@ ${loading}
   function projectDocEditor(kind, label) {
     const doc = (state.projectDocs && state.projectDocs[kind]) || null;
     const open = !!(state.docEditorOpen && state.docEditorOpen[kind]);
-    const md = doc && doc.markdown != null ? String(doc.markdown) : "";
+    const draft = state.docDrafts && state.docDrafts[kind];
+    const md =
+      draft != null
+        ? String(draft)
+        : doc && doc.markdown != null
+          ? String(doc.markdown)
+          : "";
     const count = doc && doc.item_count != null ? doc.item_count : "—";
     return `<section class="studio-card mb-6" data-doc-kind="${escText(kind)}">
       <div class="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -3164,21 +3186,31 @@ ${modeNav(project)}
         const ta = document.getElementById("doc-md-" + kind);
         const pruneEl = document.querySelector('.doc-prune[data-doc-kind="' + kind + '"]');
         const markdown = ta ? ta.value : "";
+        state.docDrafts = state.docDrafts || {};
+        state.docDrafts[kind] = markdown;
+        const saved = (state.projectDocs && state.projectDocs[kind]) || {};
         try {
           const doc = await api("/v1/projects/" + pid() + "/docs/" + kind, {
             method: "PUT",
             body: JSON.stringify({
               markdown,
               prune_missing: !!(pruneEl && pruneEl.checked),
+              expected_item_ids: saved.item_ids || null,
             }),
           });
           state.projectDocs = state.projectDocs || {};
           state.projectDocs[kind] = doc;
+          delete state.docDrafts[kind];
           state.notice = (doc.title || kind) + " document saved";
           await rerenderMode(true);
         } catch (e) {
           state.error = String(e.message || e);
+          // Keep draft; do not rebuild textarea from last saved doc.
           renderProject();
+          const ta2 = document.getElementById("doc-md-" + kind);
+          if (ta2 && state.docDrafts[kind] != null) {
+            ta2.value = state.docDrafts[kind];
+          }
         }
       };
     });

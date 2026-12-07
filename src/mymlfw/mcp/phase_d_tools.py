@@ -61,10 +61,18 @@ async def tool_propose_lever_execution(
                 d.model_dump(mode="json") if hasattr(d, "model_dump") else dict(d)
                 for d in listed
             ]
-        except Exception:  # noqa: BLE001 — fall back to memory store
-            dead_rows = list(BRAIN_STORE.dead_ends.get(project_id, []))
+        except Exception as exc:  # noqa: BLE001 — do not fall back to unscoped dict
+            return _err(
+                "dead_ends_lookup_failed",
+                f"Mongo dead-end lookup failed: {exc}",
+                suggested_fix="Retry when Mongo is healthy; do not propose levers blind.",
+            )
     else:
-        dead_rows = list(BRAIN_STORE.dead_ends.get(project_id, []))
+        listed = BRAIN_STORE.list_dead_ends(workspace_id, project_id)
+        dead_rows = [
+            d.model_dump(mode="json") if hasattr(d, "model_dump") else dict(d)
+            for d in listed
+        ]
 
     for ded in dead_rows:
         dead_var = str(ded.get("variable") or "")

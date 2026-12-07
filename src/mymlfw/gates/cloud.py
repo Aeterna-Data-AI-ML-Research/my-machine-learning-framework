@@ -69,7 +69,24 @@ def assert_local_champion_gate(
         )
     if not data.get("loss_decreasing"):
         raise MymlfwError("CLOUD_BLOCKED", "Train loss must be decreasing.")
-    delta = float(data.get("delta_vs_champion") or 0.0)
+    raw_delta = data.get("delta_vs_champion")
+    try:
+        delta = float(raw_delta)
+    except (TypeError, ValueError) as exc:
+        raise MymlfwError(
+            "CLOUD_BLOCKED",
+            "delta_vs_champion must be a finite number.",
+            delta_vs_champion=raw_delta,
+        ) from exc
+    import math
+
+    if not math.isfinite(delta) or not math.isfinite(float(min_delta)):
+        raise MymlfwError(
+            "CLOUD_BLOCKED",
+            "delta_vs_champion and min_delta must be finite.",
+            delta_vs_champion=delta,
+            min_delta=min_delta,
+        )
     if delta < float(min_delta):
         raise MymlfwError(
             "CLOUD_BLOCKED",
@@ -85,9 +102,12 @@ def assert_local_champion_gate(
 
 
 RUNPOD_EXIT_TRAP = """# myMLFW cloud anti-waste — terminate pod on any exit (not stop)
-# Usage: POD_ID=... WORKSPACE=... MAC_SYNC=... bash -c "$(cat <<'EOF'
+# Do not exec the training command — that drops the EXIT trap.
+# Usage: POD_ID=... WORKSPACE=... MAC_SYNC=... bash deploy/runpod_exit_trap.sh timeout 4h python train.py
 trap 'sync_artifacts_to_mac; rm -rf \"$WORKSPACE/data\"; runpodctl remove pod \"$POD_ID\"' EXIT
-timeout \"${TIMEOUT:-4h}\" \"$@\"
-# EOF
-)"
+set +e
+\"$@\"
+status=$?
+set -e
+exit \"$status\"
 """

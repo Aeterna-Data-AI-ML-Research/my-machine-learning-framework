@@ -236,7 +236,11 @@ def apply_roadmap_strategy_update(
     if body.priority is not None:
         doc["priority"] = int(body.priority)
     if body.result is not None:
-        doc["result"] = body.result.strip()
+        cleaned = body.result.strip()
+        doc["result"] = cleaned
+        # Empty result from the document editor clears the saved result/metric.
+        if cleaned == "" and body.result_metric is None:
+            doc["result_metric"] = None
     if body.result_metric is not None:
         doc["result_metric"] = body.result_metric
     if body.status is not None:

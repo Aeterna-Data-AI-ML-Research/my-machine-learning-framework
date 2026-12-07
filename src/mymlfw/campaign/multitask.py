@@ -120,11 +120,35 @@ def assert_promote_gates(
     require_full_fold_n: int | None = None,
 ) -> dict[str, Any]:
     score = equal_mean_from_tasks(data)
-    delta = score - float(baseline_equal_mean)
-    if delta < float(min_delta):
+    try:
+        base = float(baseline_equal_mean)
+        need = float(min_delta)
+    except (TypeError, ValueError) as exc:
         raise MymlfwError(
             "MULTITASK_DELTA",
-            f"Equal-mean Δ {delta:.6g} < min_delta {min_delta}.",
+            "baseline_equal_mean and min_delta must be finite numbers.",
+        ) from exc
+    if not (np.isfinite(base) and np.isfinite(need) and np.isfinite(score)):
+        raise MymlfwError(
+            "MULTITASK_DELTA",
+            "baseline_equal_mean, min_delta, and equal_mean must be finite.",
+            baseline=base,
+            min_delta=need,
+            equal_mean=score,
+        )
+    if min_z is not None:
+        try:
+            z_need = float(min_z)
+        except (TypeError, ValueError) as exc:
+            raise MymlfwError("MULTITASK_Z", "min_z must be a finite number.") from exc
+        if not np.isfinite(z_need):
+            raise MymlfwError("MULTITASK_Z", "min_z must be finite.", min_z=z_need)
+        min_z = z_need
+    delta = score - base
+    if delta < need:
+        raise MymlfwError(
+            "MULTITASK_DELTA",
+            f"equal-mean Δ {delta:.6g} < min_delta {need}.",
             equal_mean=score,
             delta=delta,
         )

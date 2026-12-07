@@ -15,6 +15,12 @@ def org_id() -> str:
     return "org_01HCLOUDTESTORG00000000000"
 
 
+@pytest.fixture(autouse=True)
+def _skip_cloud_champion_gate(monkeypatch):
+    """Provider unit tests are not SiClink anti-waste probes."""
+    monkeypatch.setenv("MYMLFW_SKIP_CLOUD_GATE", "1")
+
+
 def test_envelope_seal_open_roundtrip():
     from mymlfw.saas.secrets import open_secret, seal_secret
 

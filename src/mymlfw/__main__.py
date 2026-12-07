@@ -737,7 +737,7 @@ def _dispatch(args) -> int:
             if args.out:
                 write_gate_snapshot(args.out, report)
             print(json.dumps(report))
-            return 0
+            return 0 if report.get("promote") else 1
         if args.gate_cmd == "pin-check":
             from mymlfw.gates.pin import check_ntl_pin_laws
 
@@ -928,12 +928,21 @@ def _dispatch(args) -> int:
         return 0
     if args.command == "probe" and args.probe_cmd == "sha":
         from mymlfw.campaign.ledger import set_artifact_sha, set_code_sha
-        from mymlfw.kaggle_notebook import prefer_csv_payload_sha
+        from mymlfw.kaggle_notebook import notebook_code_sha, prefer_csv_payload_sha
 
         # Prefer inner CSV SHA when Kaggle auto-extracts *.zip
         payload = prefer_csv_payload_sha(args.artifact)
         digest = payload["sha256"]
         if getattr(args, "code", False):
+            # Match kaggle verify-notebook: hash code cells only for notebooks.
+            artifact_path = str(args.artifact)
+            if artifact_path.endswith(".ipynb"):
+                digest = notebook_code_sha(args.artifact)
+                payload = {
+                    "path": artifact_path,
+                    "sha256": digest,
+                    "kind": "notebook_code",
+                }
             row = set_code_sha(args.ledger, args.experiment_id, digest)
             print(
                 json.dumps(
@@ -1013,6 +1022,9 @@ def _dispatch(args) -> int:
             suggested_fix="Use set-score, splice, or promote-check.",
         )
     if args.command == "blend" and args.blend_cmd == "optimize":
+        from pathlib import Path as _Path
+
+        import numpy as np
         import pandas as pd
 
         from mymlfw.blend import load_npz, optimize_weights
@@ -1020,17 +1032,35 @@ def _dispatch(args) -> int:
         from mymlfw.submit.manifest import write_manifest
 
         bundles = [load_npz(path) for path in args.oof]
-        labels = pd.read_csv(args.labels)
-        column = "label" if "label" in labels.columns else labels.columns[-1]
-        y = labels[column].to_numpy()
         metric_name = args.scorer or args.metric
+        labels_path = _Path(args.labels)
+        pool = "log_linear"
+        if metric_name == "png_parity":
+            if labels_path.suffix.lower() not in {".npz", ".npy"}:
+                raise MymlfwError(
+                    "PNG_LABELS",
+                    "png_parity optimize needs --labels as .npz/.npy pixel arrays "
+                    "(not a CSV class column).",
+                )
+            raw = np.load(labels_path, allow_pickle=False)
+            if hasattr(raw, "files"):
+                key = "y" if "y" in raw.files else raw.files[0]
+                y = np.asarray(raw[key])
+            else:
+                y = np.asarray(raw)
+            pool = "linear"
+        else:
+            labels = pd.read_csv(args.labels)
+            column = "label" if "label" in labels.columns else labels.columns[-1]
+            y = labels[column].to_numpy()
         weights = optimize_weights(
             bundles,
             y,
             lambda truth, bundle: score_bundle(truth, bundle, metric_name),
             l2=args.l2,
+            pool=pool,
         )
-        write_manifest(args.manifest, weights, "log_linear", artifact_sha256="")
+        write_manifest(args.manifest, weights, pool, artifact_sha256="")
         print(args.manifest)
         return 0
     if args.command == "blend" and args.blend_cmd == "reorder-classes":

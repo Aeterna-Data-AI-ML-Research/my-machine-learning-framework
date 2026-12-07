@@ -16,4 +16,9 @@ sync_artifacts_to_mac() {
 
 trap 'sync_artifacts_to_mac; rm -rf "${WORKSPACE}/data"; command -v runpodctl >/dev/null && runpodctl remove pod "$POD_ID" || true' EXIT
 
-exec "$@"
+# Do not exec — that would replace this shell and drop the EXIT trap.
+set +e
+"$@"
+status=$?
+set -e
+exit "${status}"

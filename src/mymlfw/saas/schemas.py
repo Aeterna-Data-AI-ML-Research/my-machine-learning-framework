@@ -546,16 +546,19 @@ class ProjectDocResponse(ApiModel):
     project_id: PrefixedId
     kind: ProjectDocKind
     title: str
-    markdown: Annotated[str, Field(max_length=200_000)]
+    markdown: Annotated[str, Field(max_length=500_000)]
     item_count: int = 0
+    item_ids: list[str] = Field(default_factory=list)
     updated_at: datetime | None = None
+    truncated: bool = False
 
 
 class ProjectDocPut(ApiModel):
     """Replace/sync a campaign document from Studio markdown editor."""
 
-    markdown: Annotated[str, Field(min_length=0, max_length=200_000)]
+    markdown: Annotated[str, Field(min_length=0, max_length=500_000)]
     prune_missing: bool = False
+    expected_item_ids: list[str] | None = None
 
 
 class ProjectSourceCreate(ApiModel):

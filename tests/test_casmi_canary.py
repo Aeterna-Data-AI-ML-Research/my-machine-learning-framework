@@ -203,14 +203,34 @@ def test_append_vault_law_refuses_bad_path(tmp_path: Path) -> None:
     from mymlfw.saas.casmi_ops import append_vault_law
 
     with pytest.raises(MymlfwError) as exc:
-        append_vault_law(tmp_path / "secrets.env", law_id="L1", text="x")
+        append_vault_law(
+            tmp_path / "secrets.env", law_id="L1", text="x", allowed_root=tmp_path
+        )
     assert exc.value.error_code == "VAULT_PATH"
     with pytest.raises(MymlfwError):
-        append_vault_law(tmp_path / "VAULT.md", law_id="../etc", text="x")
+        append_vault_law(
+            tmp_path / "VAULT.md", law_id="../etc", text="x", allowed_root=tmp_path
+        )
+    with pytest.raises(MymlfwError):
+        append_vault_law(
+            tmp_path / "PROPRIETARY_KNOWLEDGE_VAULT.md", law_id="L99", text="never"
+        )
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = outside / "PROPRIETARY_KNOWLEDGE_VAULT.md"
+    with pytest.raises(MymlfwError) as exc2:
+        append_vault_law(target, law_id="L99", text="never", allowed_root=tmp_path / "root")
+    assert exc2.value.error_code == "VAULT_PATH"
+    root = tmp_path / "root"
+    root.mkdir()
     ok = append_vault_law(
-        tmp_path / "PROPRIETARY_KNOWLEDGE_VAULT.md", law_id="L99", text="never"
+        "PROPRIETARY_KNOWLEDGE_VAULT.md",
+        law_id="L99",
+        text="never",
+        allowed_root=root,
     )
     assert ok["ok"] is True
+    assert Path(ok["path"]).is_relative_to(root)
 
 
 def test_night_shift_score_only(tmp_path: Path) -> None:

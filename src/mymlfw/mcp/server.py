@@ -809,8 +809,8 @@ def build_mcp_server(
     @server.tool(
         name="append_vault_law",
         description=(
-            "Append a law section to local PROPRIETARY_KNOWLEDGE_VAULT.md. "
-            "Requires idempotency_key."
+            "Append a law section to project-owned PROPRIETARY_KNOWLEDGE_VAULT.md. "
+            "Requires project_id + contest_dir (or MYMLFW_VAULT_ROOT) and idempotency_key."
         ),
     )
     async def append_vault_law(
@@ -818,8 +818,9 @@ def build_mcp_server(
         law_id: str,
         text: str,
         idempotency_key: str,
+        project_id: str,
         ctx: Context,
-        project_id: str | None = None,
+        contest_dir: str | None = None,
         pat: str | None = None,
     ) -> dict[str, Any]:
         rt = _runtime(ctx)
@@ -833,6 +834,7 @@ def build_mcp_server(
             headers=_headers(ctx),
             pat=pat,
             project_id=project_id,
+            contest_dir=contest_dir,
             idempotency_key=idempotency_key,
         )
 

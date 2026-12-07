@@ -25,11 +25,18 @@ from mymlfw.saas.schemas import (
 )
 
 _ID_RE = re.compile(r"<!--\s*id:\s*([A-Za-z0-9_\-]+)\s*-->")
-_SECTION_RE = re.compile(r"^##\s+(.+)$", re.M)
+# Unambiguous item delimiter so prose ``##`` headings inside lessons are not rows.
+_ITEM_MARK = "<!-- mymlfw:item -->"
+_SECTION_RE = re.compile(
+    rf"^{re.escape(_ITEM_MARK)}\s*\n##\s+(.+)$",
+    re.M,
+)
+_SECTION_RE_LEGACY = re.compile(r"^##\s+(.+)$", re.M)
 _META_LINE = re.compile(
     r"^(status|priority|goal_id|band_low|band_high|verdict|metric)\s*:\s*(.+?)\s*$",
     re.I | re.M,
 )
+_DOC_MARKDOWN_LIMIT = 500_000
 
 
 def _utcnow() -> datetime:
@@ -65,9 +72,13 @@ def _parse_leading_meta(body: str) -> tuple[dict[str, str], str]:
     return meta, rest
 
 
-def _split_sections(markdown: str) -> list[dict[str, str]]:
+def _split_sections(markdown: str, *, parse_result: bool = False) -> list[dict[str, str]]:
     text = markdown or ""
-    parts = _SECTION_RE.split(text)
+    if _ITEM_MARK in text:
+        parts = _SECTION_RE.split(text)
+    else:
+        # Legacy docs without item markers (one-shot migrate on next save).
+        parts = _SECTION_RE_LEGACY.split(text)
     if len(parts) < 3:
         return []
     out: list[dict[str, str]] = []
@@ -80,14 +91,16 @@ def _split_sections(markdown: str) -> list[dict[str, str]]:
         item_id = id_match.group(1) if id_match else ""
         body_wo_id = _ID_RE.sub("", body, count=1).strip()
         meta, cleaned = _parse_leading_meta(body_wo_id)
-        # Optional ### Result block for strategies
         result = ""
         result_metric = meta.get("metric")
-        if "\n### Result" in cleaned or cleaned.startswith("### Result"):
+        if parse_result and (
+            "\n### Result\n" in cleaned
+            or cleaned.startswith("### Result\n")
+            or cleaned.strip() == "### Result"
+        ):
             head, _, tail = cleaned.partition("### Result")
             cleaned = head.strip()
             result_body = tail.strip()
-            # Result meta only at the top of the Result block
             rmeta, result = _parse_leading_meta(result_body)
             if rmeta.get("metric"):
                 result_metric = rmeta["metric"]
@@ -122,6 +135,7 @@ def render_dead_ends_markdown(items: list[Any]) -> str:
         lines.append("")
         return "\n".join(lines)
     for row in rows:
+        lines.append(_ITEM_MARK)
         lines.append(f"## {row.get('variable') or 'unnamed'}")
         lines.append(f"<!-- id: {row.get('id') or ''} -->")
         lines.append(f"status: {row.get('status') or DeadEndStatus.active_block.value}")
@@ -145,6 +159,7 @@ def render_strategies_markdown(items: list[Any]) -> str:
         lines.append("")
         return "\n".join(lines)
     for row in rows:
+        lines.append(_ITEM_MARK)
         lines.append(f"## {row.get('title') or 'Untitled'}")
         lines.append(f"<!-- id: {row.get('id') or ''} -->")
         lines.append(f"status: {row.get('status') or RoadmapStrategyStatus.planned.value}")
@@ -180,6 +195,7 @@ def render_levers_markdown(items: list[Any]) -> str:
         lines.append("")
         return "\n".join(lines)
     for row in rows:
+        lines.append(_ITEM_MARK)
         lines.append(f"## {row.get('variable') or 'unnamed'}")
         lines.append(f"<!-- id: {row.get('id') or ''} -->")
         lines.append(f"status: {row.get('status') or 'open'}")
@@ -214,13 +230,20 @@ def render_project_doc(
     else:
         md = render_levers_markdown(items)
         title = "Levers"
+    truncated = False
+    if len(md) > _DOC_MARKDOWN_LIMIT:
+        md = md[: _DOC_MARKDOWN_LIMIT - 80] + "\n\n_Document truncated — page or prune rows._\n"
+        truncated = True
+    item_ids = [str(_dump(x).get("id") or "") for x in items if _dump(x).get("id")]
     return ProjectDocResponse(
         project_id=project_id,
         kind=kind,
         title=title,
         markdown=md,
         item_count=len(items),
+        item_ids=item_ids,
         updated_at=_utcnow(),
+        truncated=truncated,
     )
 
 
@@ -276,7 +299,9 @@ async def sync_project_doc(
     default_goal_id: str | None = None,
 ) -> ProjectDocResponse:
     """Apply markdown sections onto structured stores. Callables are injected."""
-    sections = _split_sections(body.markdown)
+    sections = _split_sections(
+        body.markdown, parse_result=(kind == ProjectDocKind.strategies)
+    )
     seen_ids: set[str] = set()
 
     if kind == ProjectDocKind.dead_ends:
@@ -285,6 +310,11 @@ async def sync_project_doc(
         by_var = _index_by_key(existing_rows, "variable")
         if body.prune_missing and not sections and existing:
             raise ValueError("refuse_prune_empty_document")
+        if body.prune_missing and body.expected_item_ids is not None:
+            live = {str(i) for i in existing}
+            expected = {str(i) for i in body.expected_item_ids}
+            if live != expected:
+                raise ValueError("stale_document_reload")
         for sec in sections:
             variable = sec["title"].strip()[:240]
             lesson = (sec["body"] or variable)[:2000]
@@ -345,6 +375,13 @@ async def sync_project_doc(
         by_title = _index_by_key(existing_rows, "title")
         if body.prune_missing and not sections and existing:
             raise ValueError("refuse_prune_empty_document")
+        if body.prune_missing and body.expected_item_ids is not None:
+            live = {str(i) for i in existing}
+            expected = {str(i) for i in body.expected_item_ids}
+            if live != expected:
+                raise ValueError("stale_document_reload")
+        # Validate the whole changeset before any mutation (atomic apply).
+        prepared: list[dict[str, Any]] = []
         for sec in sections:
             title = sec["title"].strip()[:240]
             plan = (sec["body"] or title)[:8000]
@@ -356,30 +393,48 @@ async def sync_project_doc(
                     if sec["status"]
                     else RoadmapStrategyStatus.planned
                 )
-            except ValueError:
-                status = RoadmapStrategyStatus.planned
+            except ValueError as exc:
+                raise ValueError(f"invalid_strategy_status:{sec['status']}") from exc
             try:
                 priority = int(sec["priority"] or 100)
-            except ValueError:
-                priority = 100
+            except ValueError as exc:
+                raise ValueError(f"invalid_strategy_priority:{sec['priority']}") from exc
             metric = None
             if sec["result_metric"]:
                 try:
                     metric = float(sec["result_metric"])
-                except ValueError:
-                    metric = None
+                except ValueError as exc:
+                    raise ValueError(f"invalid_strategy_metric:{sec['result_metric']}") from exc
             item_id = _resolve_row_id(
                 section_id=sec["id"],
                 key=title,
                 by_id=existing,
                 by_key=by_title,
             )
+            prepared.append(
+                {
+                    "title": title,
+                    "plan": plan,
+                    "status": status,
+                    "priority": priority,
+                    "metric": metric,
+                    "result": sec["result"],
+                    "item_id": item_id,
+                }
+            )
+        for row in prepared:
+            title = row["title"]
+            plan = row["plan"]
+            status = row["status"]
+            priority = row["priority"]
+            metric = row["metric"]
+            item_id = row["item_id"]
             patch = RoadmapStrategyUpdate(
                 title=title,
                 plan=plan,
                 status=status,
                 priority=priority,
-                result=sec["result"] or None,
+                result=row["result"],
                 result_metric=metric,
             )
             if item_id and update_strategy:
@@ -405,13 +460,13 @@ async def sync_project_doc(
                 seen_ids.add(cid)
                 existing[cid] = _dump(created)
                 by_title.setdefault(title, []).append(cid)
-                if (sec["result"] or metric is not None) and update_strategy:
+                if (row["result"] or metric is not None) and update_strategy:
                     await _maybe_await(
                         update_strategy(
                             cid,
                             RoadmapStrategyUpdate(
                                 status=status,
-                                result=sec["result"] or None,
+                                result=row["result"],
                                 result_metric=metric,
                             ),
                         )

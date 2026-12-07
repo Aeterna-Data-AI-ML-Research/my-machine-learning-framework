@@ -88,6 +88,13 @@ def check_kaggle_png_csv_zip(
     ink_fracs = []
     for i, b64 in enumerate(frame[png_col].astype(str)):
         img, _raw = _decode_png(b64)
+        if _raw[:8] != b"\x89PNG\r\n\x1a\n":
+            raise MymlfwError(
+                "PNG_FORMAT",
+                "Decoded image must be PNG (signature check failed).",
+                row=i,
+                format=getattr(img, "format", None),
+            )
         if img.mode != "L":
             raise MymlfwError("PNG_MODE", "PNG must be mode L (grayscale).", row=i, mode=img.mode)
         if img.size != (w, h):

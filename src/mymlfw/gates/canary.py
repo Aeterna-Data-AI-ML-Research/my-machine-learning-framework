@@ -20,9 +20,16 @@ def _load_truth_panel(path: Path, *, id_col: str = "id", label_col: str = "label
             columns=list(frame.columns),
             path=str(path),
         )
+    ids = frame[id_col]
+    if ids.isna().any() or ids.astype(str).duplicated().any():
+        raise MymlfwError(
+            "CANARY_PANEL",
+            "Panel ids must be unique and non-null.",
+            path=str(path),
+        )
     return {
         str(i): str(y)
-        for i, y in zip(frame[id_col].astype(str), frame[label_col].astype(str))
+        for i, y in zip(ids.astype(str), frame[label_col].astype(str))
     }
 
 
@@ -40,6 +47,12 @@ def _load_ranked_submission(
             "CANARY_SUBMISSION",
             f"Submission needs {id_col!r} and {cand_col!r}.",
             columns=list(frame.columns),
+        )
+    if frame[id_col].isna().any() or frame[id_col].astype(str).duplicated().any():
+        raise MymlfwError(
+            "CANARY_SUBMISSION",
+            "Submission ids must be unique and non-null.",
+            path=str(path),
         )
     out: dict[str, list[str]] = {}
     for row_id, raw in zip(frame[id_col].astype(str), frame[cand_col].astype(str)):

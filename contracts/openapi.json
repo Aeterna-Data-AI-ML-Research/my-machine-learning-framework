@@ -4598,8 +4598,22 @@
         "additionalProperties": false,
         "description": "Replace/sync a campaign document from Studio markdown editor.",
         "properties": {
+          "expected_item_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Item Ids"
+          },
           "markdown": {
-            "maxLength": 200000,
+            "maxLength": 500000,
             "minLength": 0,
             "title": "Markdown",
             "type": "string"
@@ -4625,11 +4639,18 @@
             "title": "Item Count",
             "type": "integer"
           },
+          "item_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Item Ids",
+            "type": "array"
+          },
           "kind": {
             "$ref": "#/components/schemas/ProjectDocKind"
           },
           "markdown": {
-            "maxLength": 200000,
+            "maxLength": 500000,
             "title": "Markdown",
             "type": "string"
           },
@@ -4642,6 +4663,11 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           },
           "updated_at": {
             "anyOf": [
