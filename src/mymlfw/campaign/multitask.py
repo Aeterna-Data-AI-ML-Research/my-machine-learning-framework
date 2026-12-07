@@ -141,14 +141,45 @@ def assert_promote_gates(
                 )
     z = None
     if min_z is not None:
-        # Optional: caller may stash fold scores under data['fold_scores']
-        folds = np.asarray(data.get("fold_scores") or [], dtype=float)
-        if folds.size >= 2:
-            z = float((score - float(baseline_equal_mean)) / (folds.std(ddof=1) + 1e-12))
+        # Prefer paired per-sample deltas (ocf_cand - ocf_base) when present.
+        # Avoids broken N=2 between-fold std (e.g. 27.71 vs 22.83 → z≈0.30).
+        paired = np.asarray(data.get("paired_sample_deltas") or [], dtype=float).ravel()
+        if paired.size >= 2:
+            mean_d = float(paired.mean())
+            rng = np.random.default_rng(int(data.get("paired_boot_seed", 0)))
+            n_boot = int(data.get("paired_n_boot", 2000))
+            boots = np.empty(n_boot, dtype=float)
+            n = paired.size
+            for i in range(n_boot):
+                boots[i] = paired[rng.integers(0, n, size=n)].mean()
+            se = float(boots.std(ddof=1))
+            z = mean_d / (se + 1e-12)
+            # Also require both folds non-negative when provided
+            fold_deltas = data.get("fold_deltas")
+            if fold_deltas is not None and len(fold_deltas) >= 2:
+                d0, d1 = float(fold_deltas[0]), float(fold_deltas[1])
+                if d0 < 0.0 or d1 <= 0.0:
+                    raise MymlfwError(
+                        "MULTITASK_Z",
+                        f"fold deltas require Δ_fold0>=0 and Δ_fold1>0; got {d0:.4g}, {d1:.4g}.",
+                        z=z,
+                        fold_deltas=[d0, d1],
+                    )
             if z < float(min_z):
                 raise MymlfwError(
                     "MULTITASK_Z",
-                    f"z={z:.4g} < min_z={min_z}.",
+                    f"paired_sample_z={z:.4g} < min_z={min_z}.",
                     z=z,
                 )
+        else:
+            # Legacy fallback: fold-level scores (discouraged for SiClink)
+            folds = np.asarray(data.get("fold_scores") or [], dtype=float)
+            if folds.size >= 2:
+                z = float((score - float(baseline_equal_mean)) / (folds.std(ddof=1) + 1e-12))
+                if z < float(min_z):
+                    raise MymlfwError(
+                        "MULTITASK_Z",
+                        f"z={z:.4g} < min_z={min_z}.",
+                        z=z,
+                    )
     return {"ok": True, "equal_mean": score, "delta": delta, "z": z}
